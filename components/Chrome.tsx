@@ -22,7 +22,6 @@ export function SiteNav({ active }: { active?: 'search' | 'recommendations' | 'f
           <li><Link href="/" aria-current={active === 'search' ? 'page' : undefined}>חיפוש ספר</Link></li>
           <li><Link href="/recommendations" aria-current={active === 'recommendations' ? 'page' : undefined}>המלצות</Link></li>
           <li><Link href="/facebook" aria-current={active === 'facebook' ? 'page' : undefined}>מהפייסבוק שלנו</Link></li>
-          <li><Link href="/admin" aria-current={active === 'admin' ? 'page' : undefined}>כניסת צוות</Link></li>
         </ul>
       </nav>
     </header>
