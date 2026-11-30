@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import './SearchApp.css';
@@ -178,9 +180,8 @@ export default function SearchApp({ versionId, url, rowCount }: { versionId: str
   const canSearch = Boolean(draft.text.trim() || draft.category || draft.condition || draft.maxPrice);
 
   return (
-    <div className="section">
-      <h2 className="search-title">מצאו את הספר הבא שלכם</h2>
-      <p className="search-hint">חפשו לפי שם ספר או שם מחבר, גם חלק מהמילה</p>
+    <div className="section search-section">
+      <h2 className="search-title sr-only">חיפוש ספר בקטלוג</h2>
 
       <form onSubmit={submit} role="search">
         <div className="search-bar">
@@ -188,13 +189,14 @@ export default function SearchApp({ versionId, url, rowCount }: { versionId: str
             type="search"
             value={draft.text}
             onChange={(e) => setDraft({ ...draft, text: e.target.value })}
-            placeholder="שם ספר או מחבר"
+            placeholder="שם ספר או מחבר, גם חלק מהמילה"
             aria-label="חיפוש ספר"
             enterKeyHint="search"
           />
           <button className="btn-search" type="submit" disabled={!books || !canSearch}>חפש</button>
         </div>
 
+        <div className="search-opts">
         <div className="chips" role="group" aria-label="חיפוש לפי">
           <span className="label">חפש ב:</span>
           {([['all', 'הכל'], ['title', 'שם ספר'], ['author', 'מחבר']] as [Field, string][]).map(([f, label]) => (
@@ -211,6 +213,7 @@ export default function SearchApp({ versionId, url, rowCount }: { versionId: str
         <button type="button" className="filters-toggle" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
           {showFilters ? 'הסתר סינון' : 'סינון לפי קטגוריה, מצב ומחיר'}
         </button>
+        </div>
 
         {showFilters && (
           <div className="filters">
@@ -255,6 +258,7 @@ export default function SearchApp({ versionId, url, rowCount }: { versionId: str
           <button type="button" className="cats-toggle" aria-expanded={showCats} onClick={() => setShowCats(!showCats)}>
             קטגוריות{query?.category ? `: ${query.category}` : ''} <span aria-hidden="true">{showCats ? '▴' : '▾'}</span>
           </button>
+          <Link href="/category" className="all-cats-link">לעיון בכל הקטגוריות</Link>
           {showCats && <div className="chips">
             {query && (
               <button type="button" className="chip" onClick={backToCategories}>כל הקטגוריות</button>

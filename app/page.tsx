@@ -4,6 +4,7 @@ import StorePhoto from '@/components/StorePhoto';
 import HomeRecommendations from '@/components/HomeRecommendations';
 import HomePopular from '@/components/HomePopular';
 import '@/components/SearchApp.css';
+import './home-compact.css';
 import { latestVersion, snapshotUrl } from '@/lib/server-inventory';
 import { SITE_NAME, SITE_TAGLINE } from '@/lib/inventory';
 import { jsonLd, storeLd } from '@/lib/jsonLd';
@@ -36,7 +37,7 @@ export default async function Home() {
     <>
       <SiteNav active="search" />
       <main className="stage">
-        <div className="card">
+        <div className="card home">
           <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd({ '@context': 'https://schema.org', ...storeLd }) }} />
           <Banner title={SITE_NAME} subtitle={SITE_TAGLINE} logo />
           {data.state === 'ok' ? (
@@ -51,7 +52,7 @@ export default async function Home() {
               </p>
             </div>
           )}
-          <p className="search-hint all-cats"><Link href="/category">לעיון בכל הקטגוריות</Link></p>
+          {data.state !== 'ok' && <p className="search-hint all-cats"><Link href="/category">לעיון בכל הקטגוריות</Link></p>}
           <HomePopular />
           <HomeRecommendations />
           <StorePhoto />

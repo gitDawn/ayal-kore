@@ -1,0 +1,51 @@
+/* Home page: a compact header so the popular books show without scrolling. */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* Banner: small logo beside the name instead of above it. */
+.home .banner {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  align-items: center;
+  column-gap: 16px;
+  padding: 14px 16px;
+  text-align: start;
+}
+.home .banner .logo-badge {
+  grid-row: span 2;
+  width: 72px !important;
+  height: 72px !important;
+  margin: 0;
+}
+.home .banner h1 { align-self: end; }
+.home .banner p { margin-top: 2px; align-self: start; }
+.home .banner svg.leaf { width: 80px; }
+.home .banner svg.leaf.two { width: 56px; }
+
+/* Search: options and filter link on one row, tighter spacing. */
+.home .search-section { padding: 18px 22px 12px; }
+.home .search-opts {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 6px 18px; margin-top: 10px;
+}
+.home .search-opts .chips { margin: 0; }
+.home .search-opts .filters-toggle { margin: 0; }
+.home .status { margin-top: 8px; }
+.home .status:empty { display: none; }
+
+/* Categories button and the link to all categories side by side. */
+.home .browse { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 18px; }
+.home .browse > .chips { flex-basis: 100%; }
+.home .browse .cats-toggle + .all-cats-link + .chips { margin-top: 4px; }
+.all-cats-link { color: var(--ink); font-weight: 600; font-size: 14px; }
+
+.home .home-pop { padding-top: 16px; }
+
+@media (max-width: 560px) {
+  .home .banner { column-gap: 12px; padding: 12px; }
+  .home .banner .logo-badge { width: 56px !important; height: 56px !important; }
+  .home .search-section { padding: 14px 14px 10px; }
+}
