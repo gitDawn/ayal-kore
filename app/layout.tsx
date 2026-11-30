@@ -9,7 +9,7 @@ import { SITE_URL } from '@/lib/bookUrl';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: `חיפוש ספר בקטלוג | ${SITE_NAME}`,
+  title: `${SITE_NAME} - חנות ספרים יד שנייה באזור | ספרים משומשים במחירים טובים`,
   description: `${SITE_NAME}: חנות ספרים יד שנייה באזור. חיפוש בקטלוג המלא של הספרים במלאי. ${SITE_TAGLINE}`,
   openGraph: { siteName: SITE_NAME, locale: 'he_IL', type: 'website' },
   verification: { google: 'qk-SCpjOh28wmRNevklkhsXGeD15tYB646T2p6lPfTs' },
