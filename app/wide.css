@@ -1,0 +1,5 @@
+/* Wider pages on large screens: use the laptop width like other bookstore sites. */
+.site-nav-inner, .site-foot-inner { max-width: 1280px; }
+.card { max-width: 1240px; }
+.search-bar { max-width: 760px; }
+.filters { max-width: 760px; }

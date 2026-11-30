@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import './a11y.css';
+import './wide.css';
 import { SITE_NAME, SITE_TAGLINE } from '@/lib/inventory';
 import RecoveryRedirect from '@/components/RecoveryRedirect';
 import SkipLink from '@/components/SkipLink';
