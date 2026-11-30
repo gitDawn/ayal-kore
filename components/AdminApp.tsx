@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { Banner } from '@/components/Chrome';
 import Uploader from '@/components/InventoryUploader';
 import StaffTabs, { BANNERS, useSection } from '@/components/StaffTabs';
+import { refreshPopular } from '@/lib/popular';
 
 type Status = 'loading' | 'signed-out' | 'signed-in';
 
@@ -37,7 +38,12 @@ export default function AdminApp() {
 
   useEffect(() => {
     if (!user) { setAllowed(null); return; }
-    supabase().rpc('is_staff').then(({ data, error }) => setAllowed(!error && data === true));
+    supabase().rpc('is_staff').then(({ data, error }) => {
+      const ok = !error && data === true;
+      setAllowed(ok);
+      // Keep the home page's popular books fresh: rebuilt at most once a day, in the background.
+      if (ok) refreshPopular().catch(() => {});
+    });
   }, [user]);
 
   const section = useSection();

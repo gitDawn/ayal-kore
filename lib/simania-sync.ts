@@ -6,6 +6,7 @@ import { countInStock } from './stock';
 import { bookKey, rowKey } from './categories';
 import { IMPORT_BUCKET, simaniaTags, type SimaniaRaw } from './simania';
 import { refreshCatalog } from '@/app/actions';
+import { refreshPopular } from './popular';
 
 export {
   SITE_ORIGIN, SIMANIA_ORIGIN, SIMANIA_INVENTORY, MESSAGE_KIND, TIME_LIMITS, DEFAULT_LIMIT, BOOKMARKLET, type TimeLimit,
@@ -166,6 +167,7 @@ export async function applySimania(plan: SimaniaPlan, onProgress: (text: string)
   await sb.storage.from(IMPORT_BUCKET).upload(`simania/${fileName}`, raw, { contentType: 'application/json', upsert: false });
 
   await refreshCatalog().catch(() => {});
+  await refreshPopular(true).catch(() => {});
   onProgress('');
   return { inStock: inStockNow };
 }

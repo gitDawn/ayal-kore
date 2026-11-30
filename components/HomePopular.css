@@ -1,0 +1,3 @@
+.home-pop { border-top: 1px solid var(--line); }
+.home-pop-grid { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 22px 16px; }
+@media (max-width: 560px) { .home-pop-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; } }
