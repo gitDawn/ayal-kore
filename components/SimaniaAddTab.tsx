@@ -105,9 +105,11 @@ export default function SimaniaAddTab() {
   const hasBatchCat = batchCats.length > 0 || batchSubs.length > 0;
   const [catMsg, setCatMsg] = useState('');
 
-  /** Give the books added to Simania the chosen category on the site (by title and author as Simania lists them). */
+  /** Give the books added in this round the chosen category on the site (by the title and author their cover is saved under). */
   async function saveBatchCategories(list: Row[]) {
-    const rowsToSave = list.map((r) => r.candidates.find((x) => x.bookId === r.chosen)).filter((c): c is CatalogBook => !!c)
+    const seen = new Set<string>();
+    const rowsToSave = list.map((r) => coverBook(r)).filter((c): c is { title: string; author: string } => !!c)
+      .filter((c) => { const k = bookKey(c.title, c.author || ''); if (seen.has(k)) return false; seen.add(k); return true; })
       .map((c) => ({ book_key: bookKey(c.title, c.author || ''), title: c.title, author: c.author || null, categories: cleanList(batchCats), subcategories: cleanList(batchSubs) }));
     if (!rowsToSave.length) return;
     const { error } = await supabase().from('book_categories').upsert(rowsToSave, { onConflict: 'book_key' });
@@ -229,8 +231,8 @@ export default function SimaniaAddTab() {
   };
 
   /** Save the cut covers as the books' covers on the site, under the title and author as Simania lists them. */
-  async function saveCovers(list: Row[]) {
-    let saved = 0;
+  async function saveCovers(list: Row[]): Promise<Row[]> {
+    const saved: Row[] = [];
     for (const r of list) {
       const c = coverBook(r);
       if (!c || !r.cover) continue;
@@ -240,7 +242,7 @@ export default function SimaniaAddTab() {
         const { data } = await supabase().from('book_covers').select('path').eq('book_key', key).maybeSingle();
         const sitePath = await saveCover({ key, title: c.title, author: c.author || '' }, r.cover, 'staff', { hq: r.coverHq, query: 'צילום של הצוות' }, data?.path ?? null);
         update(r.key, { coverState: 'saved' });
-        saved++;
+        saved.push(r);
         // Keep a record: the date, the book, a copy of the cover and the photo it came from.
         try { await logger.current.log({ key, title: c.title, author: c.author || '' }, r.cover, r.coverPhoto, r.coverCorners, sitePath); }
         catch { setLogFailed((n) => n + 1); }
@@ -254,9 +256,16 @@ export default function SimaniaAddTab() {
 
   async function saveCoversOnly() {
     if (!coverRows.length) return;
-    if (!window.confirm(`לשמור ${coverRows.length} כריכות מהצילום באתר?`)) return;
-    setError(''); setBusy('שומר כריכות באתר…');
-    try { await saveCovers(coverRows); } finally { setBusy(''); }
+    const catText = hasBatchCat ? ` הספרים יקבלו באתר את הקטגוריה: ${[cleanList(batchCats).join(', '), cleanList(batchSubs).join(', ')].filter(Boolean).join(' › ')}.` : '';
+    if (!window.confirm(`לשמור ${coverRows.length} כריכות מהצילום באתר?${catText}`)) return;
+    setError(''); setCatMsg(''); setBusy('שומר כריכות באתר…');
+    try {
+      const saved = await saveCovers([...coverRows]);
+      if (hasBatchCat && saved.length) {
+        setBusy('שומר קטגוריה באתר…');
+        await saveBatchCategories(saved); // only the books whose cover was saved now
+      }
+    } finally { setBusy(''); }
   }
 
   async function addAll() {
@@ -446,8 +455,8 @@ export default function SimaniaAddTab() {
           </ul>
 
           <div className="batch-cat">
-            <b>קטגוריה באתר לכל הספרים שיתווספו (לא חובה)</b>
-            <span className="muted">כל הספרים שיתווספו בסבב הזה יופיעו באתר תחת הקטגוריה ותתי הקטגוריות שנבחרו כאן. אפשר לבחור מהרשימה או לכתוב חדשה.</span>
+            <b>קטגוריה באתר לספרים בסבב הזה (לא חובה)</b>
+            <span className="muted">הקטגוריה ותתי הקטגוריות שנבחרו כאן יישמרו באתר לכל ספר בסבב: גם לספרים שנוספים לסימניה, וגם לספרים שרק הכריכה שלהם נשמרת (&quot;שמירת כריכות באתר בלבד&quot;). ספר שלא נוסף ושהכריכה שלו לא נשמרה לא יקבל אותן. קטגוריה שכבר נערכה לספר באתר תוחלף בזו. אפשר לבחור מהרשימה או לכתוב חדשה.</span>
             <TagInput label="קטגוריה" values={batchCats} onChange={setBatchCats} suggestions={vocab.cats} listId="batch-cat-suggest" />
             <TagInput label="תתי קטגוריות" values={batchSubs} onChange={setBatchSubs} suggestions={vocab.subs} listId="batch-sub-suggest" />
           </div>
