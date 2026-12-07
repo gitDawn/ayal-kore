@@ -289,10 +289,14 @@ const initialQuad = (w: number, h: number): Pt[] => {
 
 const fullQuad = (w: number, h: number): Pt[] => [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
 
-export default function CoverCropper({ file, onDone, onCancel, detect = true }: {
+export type { Pt as CropPoint };
+
+export default function CoverCropper({ file, onDone, onCancel, detect = true, start }: {
   file: File;
   /** false: start with the whole image selected instead of detecting the cover's corners. */
   detect?: boolean;
+  /** Corners already found elsewhere (fractions 0 to 1 of the image, clockwise from top left): start with them. */
+  start?: Pt[] | null;
   onDone: (img: ImageBitmap) => void;
   onCancel: () => void;
 }) {
@@ -319,12 +323,13 @@ export default function CoverCropper({ file, onDone, onCancel, detect = true }: 
     if (!bmp) return;
     const d = toData(bmp, rotate);
     setSrc(d);
+    if (start && start.length === 4 && rotate === 0) { setAuto(true); setQuad(start.map((p) => ({ x: p.x * d.width, y: p.y * d.height }))); return; }
     if (!detect) { setAuto(false); setQuad(fullQuad(d.width, d.height)); return; }
     let found: Pt[] | null = null;
     try { found = findCorners(d); } catch { found = null; }
     setAuto(!!found);
     setQuad(found ?? initialQuad(d.width, d.height));
-  }, [bmp, rotate, detect]);
+  }, [bmp, rotate, detect, start]);
 
   // Draw the photo with the selected area.
   useEffect(() => {
@@ -432,7 +437,7 @@ export default function CoverCropper({ file, onDone, onCancel, detect = true }: 
             <div className="cropper-actions">
               <button className="btn dark" type="button" onClick={next}>המשך</button>
               <button className="btn ghost" type="button" onClick={() => setRotate((r) => (r + 90) % 360)}>סיבוב ↻</button>
-              <button className="btn ghost" type="button" onClick={() => { if (!detect) { setQuad(fullQuad(src.width, src.height)); return; } let f: Pt[] | null = null; try { f = findCorners(src); } catch { f = null; } setAuto(!!f); setQuad(f ?? initialQuad(src.width, src.height)); }}>איפוס</button>
+              <button className="btn ghost" type="button" onClick={() => { if (start && start.length === 4 && rotate === 0) { setAuto(true); setQuad(start.map((p) => ({ x: p.x * src.width, y: p.y * src.height }))); return; } if (!detect) { setQuad(fullQuad(src.width, src.height)); return; } let f: Pt[] | null = null; try { f = findCorners(src); } catch { f = null; } setAuto(!!f); setQuad(f ?? initialQuad(src.width, src.height)); }}>איפוס</button>
               <button className="btn ghost" type="button" onClick={() => save(true)}>שמירה בלי עריכה</button>
               <button className="btn ghost" type="button" onClick={onCancel}>ביטול</button>
             </div>

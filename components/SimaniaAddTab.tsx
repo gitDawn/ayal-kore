@@ -13,7 +13,8 @@ import { CONDITIONS, SimaniaBridge, fit, offerPrice, queriesFor, suggestPrice, t
 import { bookKey, cleanList, fetchCategoryEdits, fileCategories } from '@/lib/categories';
 import { loadUniqueBooks } from '@/lib/catalog-client';
 import TagInput from './TagInput';
-import { saveCover } from '@/lib/covers';
+import { saveCover, toSmallImage } from '@/lib/covers';
+import CoverCropper from '@/components/CoverCropper';
 import { supabase } from '@/lib/supabase';
 
 type Status = 'new' | 'searching' | 'ready' | 'nomatch' | 'owned' | 'adding' | 'added' | 'failed';
@@ -36,6 +37,8 @@ interface Row {
   coverUrl: string | null;        // a local preview address for it
   coverHq: boolean;
   coverOdd: boolean;              // the cut looks wrong, so it is not saved unless staff tick it
+  coverSource: File | null;       // a wider cut around the cover, to fix its corners by hand
+  coverCorners: { x: number; y: number }[] | null; // the corners found in it (0 to 1)
   keepCover: boolean;             // save it as the book's cover on the site
   coverState: '' | 'saving' | 'saved' | 'failed';
 }
@@ -47,6 +50,21 @@ export default function SimaniaAddTab() {
   const [files, setFiles] = useState<File[]>([]);
   const media = useMediaUrls(files);
   const [zoom, setZoom] = useState<{ url: string; name: string } | null>(null); // a cut cover shown large
+  const [editing, setEditing] = useState<number | null>(null); // the row whose cover corners are being fixed
+
+  /** The cover straightened again from the corners staff placed by hand. */
+  async function fixCover(key: number, img: ImageBitmap) {
+    setEditing(null);
+    try {
+      const hq = img.width >= 450;
+      const blob = await toSmallImage(img, hq ? 600 : 300);
+      const old = rowsRef.current.find((x) => x.key === key)?.coverUrl;
+      if (old) URL.revokeObjectURL(old);
+      update(key, { cover: blob, coverUrl: URL.createObjectURL(blob), coverHq: hq, coverOdd: false, keepCover: true, coverState: '' });
+    } catch {
+      setError('עדכון הכריכה נכשל. נסו שוב.');
+    } finally { img.close(); }
+  }
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
@@ -101,6 +119,7 @@ export default function SimaniaAddTab() {
         inSite: b.matches?.[0] && b.matches[0].score >= 0.75 ? `${b.matches[0].title}${b.matches[0].inStock ? '' : ' (לא במלאי)'}` : null,
         include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new',
         cover: b.cover ?? null, coverUrl: b.cover ? URL.createObjectURL(b.cover) : null, coverHq: !!b.coverHq, coverOdd: !!b.coverOdd,
+        coverSource: b.coverSource ? new File([b.coverSource], 'cover.jpg', { type: b.coverSource.type || 'image/jpeg' }) : null, coverCorners: b.coverCorners ?? null,
         // Not when the site already shows a cover for this book, or when the cut looks wrong.
         keepCover: !!b.cover && !b.coverOdd && !(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].cover),
         coverState: '',
@@ -245,7 +264,7 @@ export default function SimaniaAddTab() {
   }
 
   function addManual() {
-    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, keepCover: false, coverState: '' }]);
+    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, keepCover: false, coverState: '' }]);
   }
 
   return (
@@ -322,8 +341,10 @@ export default function SimaniaAddTab() {
                   </label>
                   <div className="add-coverbox">
                     {r.coverUrl
-                      ? <button type="button" className="add-cover" onClick={() => setZoom({ url: r.coverUrl!, name: `הכריכה שנחתכה: ${r.title || 'ספר'}` })}
-                          aria-label={`הגדלת הכריכה שנחתכה מהצילום${r.title ? ` של ${r.title}` : ''}`}><img src={r.coverUrl} alt="כריכה מהצילום" /></button>
+                      ? <button type="button" className="add-cover" disabled={r.coverState === 'saving'}
+                          onClick={() => (r.coverSource ? setEditing(r.key) : setZoom({ url: r.coverUrl!, name: `הכריכה שנחתכה: ${r.title || 'ספר'}` }))}
+                          aria-label={r.coverSource ? `תיקון פינות הכריכה${r.title ? ` של ${r.title}` : ''}` : `הגדלת הכריכה שנחתכה מהצילום${r.title ? ` של ${r.title}` : ''}`}
+                          title={r.coverSource ? 'לחיצה לבדיקה ולתיקון של פינות הכריכה' : undefined}><img src={r.coverUrl} alt="כריכה מהצילום" /></button>
                       : <div className="add-cover"><span>אין כריכה מהצילום</span></div>}
                     {r.cover && (
                       r.coverState === 'saved' ? <span className="add-cover-note ok">הכריכה נשמרה באתר ✓</span>
@@ -331,7 +352,7 @@ export default function SimaniaAddTab() {
                             onChange={(e) => update(r.key, { keepCover: e.target.checked })} /> שמירת הכריכה באתר</label>
                     )}
                     {r.coverState === 'failed' && <span className="add-cover-note err">השמירה נכשלה</span>}
-                    {r.coverOdd && r.coverState !== 'saved' && <span className="add-cover-note err">ייתכן שהכריכה לא נחתכה נכון. לחצו עליה לבדיקה</span>}
+                    {r.coverOdd && r.coverState !== 'saved' && <span className="add-cover-note err">ייתכן שהכריכה לא נחתכה נכון. לחצו עליה כדי לתקן את הפינות</span>}
                   </div>
                   <div className="add-body">
                     <div className="add-found">
@@ -404,6 +425,12 @@ export default function SimaniaAddTab() {
           )}
         </section>
       )}
+      {editing !== null && (() => {
+        const r = rows.find((x) => x.key === editing);
+        return r?.coverSource ? (
+          <CoverCropper file={r.coverSource} start={r.coverCorners} detect onCancel={() => setEditing(null)} onDone={(img) => fixCover(r.key, img)} />
+        ) : null;
+      })()}
       {zoom && <MediaLightbox media={[{ url: zoom.url, kind: 'image', name: zoom.name }]} start={0} onClose={() => setZoom(null)} />}
     </>
   );
