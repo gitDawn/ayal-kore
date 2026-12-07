@@ -25,6 +25,7 @@ interface Row {
   author: string;
   copies: number;
   inSite: string | null;          // a matching book already on the site, for information
+  site: { title: string; author: string } | null; // that book's title and author as the site lists them
   include: boolean;
   candidates: CatalogBook[];
   chosen: number | null;          // bookId on Simania
@@ -120,6 +121,7 @@ export default function SimaniaAddTab() {
       const found: Row[] = res.books.map((b: ScanBook) => ({
         key: nextKey++, title: b.title, author: b.author || '', copies: b.copies || 1,
         inSite: b.matches?.[0] && b.matches[0].score >= 0.75 ? `${b.matches[0].title}${b.matches[0].inStock ? '' : ' (לא במלאי)'}` : null,
+        site: b.matches?.[0] && b.matches[0].score >= 0.75 ? { title: b.matches[0].title, author: b.matches[0].author || '' } : null,
         include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new',
         cover: b.cover ?? null, coverUrl: b.cover ? URL.createObjectURL(b.cover) : null, coverHq: !!b.coverHq, coverOdd: !!b.coverOdd,
         coverSource: b.coverSource ? new File([b.coverSource], 'cover.jpg', { type: b.coverSource.type || 'image/jpeg' }) : null, coverCorners: b.coverCorners ?? null,
@@ -208,13 +210,22 @@ export default function SimaniaAddTab() {
   const ready = rows.filter((r) => r.include && r.chosen && Number(r.price) > 0 && r.status !== 'added');
   const missingPrice = rows.filter((r) => r.include && r.chosen && !(Number(r.price) > 0)).length;
 
-  const coverRows = rows.filter((r) => r.keepCover && r.cover && r.chosen && r.coverState !== 'saved');
+  // Covers can be saved without Simania: under the book chosen on Simania, else the matching book on the site, else the title as recognized.
+  const coverRows = rows.filter((r) => r.keepCover && r.cover && r.coverState !== 'saved' && (r.chosen || r.site || r.title.trim()));
+
+  /** The title and author to save a row's cover under. */
+  const coverBook = (r: Row) => {
+    const c = r.candidates.find((x) => x.bookId === r.chosen);
+    if (c) return { title: c.title, author: c.author || '' };
+    if (r.site) return r.site;
+    return r.title.trim() ? { title: r.title.trim(), author: r.author.trim() } : null;
+  };
 
   /** Save the cut covers as the books' covers on the site, under the title and author as Simania lists them. */
   async function saveCovers(list: Row[]) {
     let saved = 0;
     for (const r of list) {
-      const c = r.candidates.find((x) => x.bookId === r.chosen);
+      const c = coverBook(r);
       if (!c || !r.cover) continue;
       update(r.key, { coverState: 'saving' });
       try {
@@ -268,7 +279,7 @@ export default function SimaniaAddTab() {
   }
 
   function addManual() {
-    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, keepCover: false, coverState: '' }]);
+    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, site: null, include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, keepCover: false, coverState: '' }]);
   }
 
   return (
@@ -330,7 +341,7 @@ export default function SimaniaAddTab() {
               </select>
             </label>
           </div>
-          {!connected && <p className="msg info" style={{ margin: 0 }}>כדי למצוא את הספרים בקטלוג של סימניה ולקבל הצעת מחיר, חברו את סימניה (שלב 3).</p>}
+          {!connected && <p className="msg info" style={{ margin: 0 }}>כדי למצוא את הספרים בקטלוג של סימניה ולקבל הצעת מחיר, חברו את סימניה (שלב 3). כדי לשמור רק את הכריכות באתר, אין צורך בסימניה: לחצו על &quot;שמירת כריכות באתר בלבד&quot; למטה.</p>}
 
           <ul className="add-list">
             {rows.map((r) => {
