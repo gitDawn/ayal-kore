@@ -92,28 +92,123 @@ export interface ScanBook {
 /** The image region (in the original picture) that each sent image shows. */
 type Rect = [number, number, number, number];
 
+/** The part of `img` that a box [ymin, xmin, ymax, xmax] (0 to 1000 within `rect`) covers, with a margin. */
+function region(img: ImageBitmap, rect: Rect, box: number[], pad: number) {
+  const [y0, x0, y1, x1] = box;
+  const [sx, sy, sw, sh] = rect;
+  const left = Math.max(0, sx + (x0 / 1000 - pad) * sw), top = Math.max(0, sy + (y0 / 1000 - pad) * sh);
+  const right = Math.min(img.width, sx + (x1 / 1000 + pad) * sw), bottom = Math.min(img.height, sy + (y1 / 1000 + pad) * sh);
+  return { left: Math.round(left), top: Math.round(top), w: Math.round(right - left), h: Math.round(bottom - top) };
+}
+
+/** Draw a part of the picture on a canvas. Drawn this way, and not with a crop rectangle passed to
+ *  createImageBitmap, which some phones read before the photo's rotation (cutting the wrong place). */
+function drawPart(img: ImageBitmap, r: { left: number; top: number; w: number; h: number }, maxSide = Infinity) {
+  const scale = Math.min(1, maxSide / Math.max(r.w, r.h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(r.w * scale); c.height = Math.round(r.h * scale);
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, r.left, r.top, r.w, r.h, 0, 0, c.width, c.height);
+  return c;
+}
+
+/** Ask where the four corners of the cover are in a rough crop: [y, x] from 0 to 1000, clockwise from top left. */
+async function findCorners(crop: HTMLCanvasElement): Promise<number[][] | null> {
+  const blob = await new Promise<Blob | null>((ok) => crop.toBlob(ok, 'image/jpeg', 0.85));
+  if (!blob) return null;
+  const form = new FormData();
+  form.append('frames', blob, 'cover.jpg');
+  form.append('mode', 'corners');
+  const { data } = await supabase().auth.getSession();
+  const res = await fetch('/video-scan', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}` }, body: form });
+  if (!res.ok) return null;
+  const json = await res.json().catch(() => null);
+  return Array.isArray(json?.corners) ? json.corners : null;
+}
+
+/**
+ * Straighten the cover: map the four corners (pixels in `src`, clockwise from top left) onto a flat rectangle,
+ * like a scanner app does. Returns null when the corners do not make a sensible cover shape.
+ */
+function straighten(src: HTMLCanvasElement, q: [number, number][], maxSide = 1000): HTMLCanvasElement | null {
+  const [p0, p1, p2, p3] = q;
+  const cross = (a: number[], b: number[], c: number[]) => (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+  const turns = [cross(p0, p1, p2), cross(p1, p2, p3), cross(p2, p3, p0), cross(p3, p0, p1)];
+  if (!(turns.every((t) => t > 0) || turns.every((t) => t < 0))) return null; // not a convex four-sided shape
+  const dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  let W = (dist(p0, p1) + dist(p3, p2)) / 2, H = (dist(p0, p3) + dist(p1, p2)) / 2;
+  const area = Math.abs(turns[0] + turns[2]) / 2;
+  if (area < src.width * src.height * 0.3 || H / W > 2.2 || H / W < 0.5) return null;
+  const k = Math.min(1, maxSide / Math.max(W, H));
+  W = Math.max(1, Math.round(W * k)); H = Math.max(1, Math.round(H * k));
+
+  // The projective map from the unit square onto the four corners (Heckbert).
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  let g = 0, h = 0;
+  if (Math.abs(dx3) > 1e-9 || Math.abs(dy3) > 1e-9) {
+    const den = dx1 * dy2 - dx2 * dy1;
+    if (Math.abs(den) < 1e-9) return null;
+    g = (dx3 * dy2 - dx2 * dy3) / den; h = (dx1 * dy3 - dx3 * dy1) / den;
+  }
+  const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, c = x0, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3, f = y0;
+
+  const sw = src.width, sh = src.height;
+  const from = src.getContext('2d')!.getImageData(0, 0, sw, sh).data;
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const octx = out.getContext('2d')!;
+  const img = octx.createImageData(W, H);
+  const to = img.data;
+  for (let j = 0; j < H; j++) {
+    const v = (j + 0.5) / H;
+    for (let i = 0; i < W; i++) {
+      const u = (i + 0.5) / W;
+      const z = g * u + h * v + 1;
+      const x = Math.min(sw - 1.001, Math.max(0, (a * u + b * v + c) / z - 0.5));
+      const y = Math.min(sh - 1.001, Math.max(0, (d * u + e * v + f) / z - 0.5));
+      const xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi;
+      const o = (j * W + i) * 4, s00 = (yi * sw + xi) * 4, s01 = s00 + 4, s10 = s00 + sw * 4, s11 = s10 + 4;
+      for (let ch = 0; ch < 3; ch++) {
+        const top = from[s00 + ch] + (from[s01 + ch] - from[s00 + ch]) * fx;
+        const bot = from[s10 + ch] + (from[s11 + ch] - from[s10 + ch]) * fx;
+        to[o + ch] = top + (bot - top) * fy;
+      }
+      to[o + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  return out;
+}
+
 /**
  * Cut the front cover that Gemini boxed out of the staff's own picture. `rect` is the part of
  * `img` that the sent image showed; `box` is [ymin, xmin, ymax, xmax] from 0 to 1000 within it.
+ * The cover is then straightened by its four corners when they can be found, else the rough cut is kept.
  */
-async function cutCover(img: ImageBitmap, rect: Rect, box: number[] | undefined): Promise<{ blob: Blob; hq: boolean; area: number } | null> {
+async function cutCover(img: ImageBitmap, rect: Rect, box: number[] | undefined): Promise<{ blob: Blob; hq: boolean; area: number; ratio: number; straight: boolean } | null> {
   if (!box || box.length !== 4 || box.some((v) => typeof v !== 'number' || v < 0 || v > 1000)) return null;
   const [y0, x0, y1, x1] = box;
   if (y1 - y0 < 30 || x1 - x0 < 20) return null;
-  const [sx, sy, sw, sh] = rect;
-  const pad = 0.015;
-  const left = Math.max(0, sx + (x0 / 1000 - pad) * sw), top = Math.max(0, sy + (y0 / 1000 - pad) * sh);
-  const right = Math.min(img.width, sx + (x1 / 1000 + pad) * sw), bottom = Math.min(img.height, sy + (y1 / 1000 + pad) * sh);
-  const w = Math.round(right - left), h = Math.round(bottom - top);
-  if (w < 40 || h < 60) return null;
-  // Drawn on a canvas, the same way the pictures sent to Gemini were drawn. (A crop rectangle passed to
-  // createImageBitmap is read before the photo's rotation on some phones, which cut the wrong place.)
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  c.getContext('2d')!.drawImage(img, Math.round(left), Math.round(top), w, h, 0, 0, w, h);
-  const part = await createImageBitmap(c);
-  const hq = w >= 450;
-  try { return { blob: await toSmallImage(part, hq ? 600 : 300), hq, area: w * h }; } finally { part.close(); }
+  const rough = region(img, rect, box, 0.015);
+  if (rough.w < 40 || rough.h < 60) return null;
+
+  // A wider cut, so the whole cover with its corners is inside it, at full resolution.
+  const wide = drawPart(img, region(img, rect, box, 0.06), 2000);
+  let flat: HTMLCanvasElement | null = null;
+  try {
+    const small = drawPart(img, region(img, rect, box, 0.06), 1024);
+    const pts = await findCorners(small);
+    if (pts) flat = straighten(wide, pts.map(([y, x]) => [x / 1000 * wide.width, y / 1000 * wide.height] as [number, number]));
+  } catch { /* keep the rough cut */ }
+
+  const canvas = flat ?? drawPart(img, rough);
+  const part = await createImageBitmap(canvas);
+  const hq = canvas.width >= 450;
+  try {
+    return { blob: await toSmallImage(part, hq ? 600 : 300), hq, area: canvas.width * canvas.height, ratio: canvas.height / canvas.width, straight: !!flat };
+  } finally { part.close(); }
 }
 
 /**
@@ -145,22 +240,24 @@ function trimBoxes(books: ScanBook[]) {
   }
 }
 
-/** Attach the cut covers to the books found, from the images that were sent. */
+/** Attach the cut covers to the books found, from the images that were sent (four at a time). */
 async function addCovers(books: ScanBook[], sources: { img: ImageBitmap; rect: Rect }[]) {
   trimBoxes(books);
-  for (const b of books) {
-    const src = typeof b.cover_image === 'number' ? sources[b.cover_image] : undefined;
-    if (!src) continue;
-    const cut = await cutCover(src.img, src.rect, b.cover_box).catch(() => null);
-    if (cut) {
+  const todo = books.filter((b) => typeof b.cover_image === 'number' && sources[b.cover_image!]);
+  let next = 0;
+  const worker = async () => {
+    while (next < todo.length) {
+      const b = todo[next++];
+      const src = sources[b.cover_image!];
+      const cut = await cutCover(src.img, src.rect, b.cover_box).catch(() => null);
+      if (!cut) continue;
       b.cover = cut.blob; b.coverHq = cut.hq; b.coverArea = cut.area;
-      // Most covers are 1.2 to 1.7 times taller than wide. Much taller is usually two books boxed as one;
+      // Most covers are 1.2 to 1.7 times taller than wide. Much taller is usually two books cut as one;
       // much wider than tall is usually part of a cover or two side by side.
-      const [y0, x0, y1, x1] = b.cover_box!;
-      const ratio = ((y1 - y0) * src.rect[3]) / ((x1 - x0) * src.rect[2]);
-      b.coverOdd = ratio > 2.1 || ratio < 0.6;
+      b.coverOdd = cut.ratio > 2.1 || cut.ratio < 0.6;
     }
-  }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
 }
 export interface ScanResult { model: string; frames: number; audio: boolean; books: ScanBook[]; }
 

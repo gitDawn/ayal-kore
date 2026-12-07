@@ -72,6 +72,60 @@ const SHELF_SCHEMA = {
   },
 };
 
+// One book's rough cut (with some margin): where exactly are its four corners, to straighten it.
+const CORNERS_PROMPT = `This picture is a rough crop around ONE book's front cover, photographed at an angle, with some background and
+maybe edges of other books around it. Find the four corners of the front cover of the main (central, largest) book only.
+- Give each corner as [y, x], from 0 to 1000 relative to this picture's height and width.
+- Name the corners as the cover is meant to be read (its title upright): top_left, top_right, bottom_right, bottom_left,
+  even when the book lies rotated or upside down in the picture.
+- Use the real outer edge of the cover, including its border, and not the edge of a neighbouring book.
+- found = false when no full front cover is visible (only a spine, or most of the cover is cut off).`;
+
+const CORNERS_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    found: { type: 'BOOLEAN' },
+    top_left: { type: 'ARRAY', items: { type: 'INTEGER' } },
+    top_right: { type: 'ARRAY', items: { type: 'INTEGER' } },
+    bottom_right: { type: 'ARRAY', items: { type: 'INTEGER' } },
+    bottom_left: { type: 'ARRAY', items: { type: 'INTEGER' } },
+  },
+  required: ['found'],
+};
+
+/** The four corners of the cover in one cropped picture, or null. Tries a fast model, then the next, within 20 seconds. */
+async function askCorners(key: string, image: File): Promise<{ corners: number[][] | null; model: string }> {
+  const parts = [{ text: CORNERS_PROMPT }, { inlineData: { mimeType: 'image/jpeg', data: await toBase64(image) } }];
+  const until = Date.now() + 20_000;
+  let last = '';
+  for (const [model, think] of [['gemini-3.5-flash', 'low'], ['gemini-3.5-flash-lite', 'low'], ['gemini-3.5-flash', 'low'], ['gemini-flash-latest', 'low']]) {
+    const left = until - Date.now();
+    if (left < 3_000) break;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Math.min(12_000, left));
+    try {
+      const generationConfig = { responseMimeType: 'application/json', responseSchema: CORNERS_SCHEMA, temperature: 0, thinkingConfig: { thinkingLevel: think } };
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) { last = data?.error?.message || `Gemini ${res.status}`; await sleep(400); continue; }
+      const text: string = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || '';
+      const a = JSON.parse(text || '{}') as Record<string, unknown>;
+      const pts = [a.top_left, a.top_right, a.bottom_right, a.bottom_left] as number[][];
+      const valid = a.found === true && pts.every((q) => Array.isArray(q) && q.length === 2 && q.every((v) => typeof v === 'number' && v >= 0 && v <= 1000));
+      return { corners: valid ? pts : null, model };
+    } catch (e) {
+      last = (e as Error).message;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new Error(/abort|demand|overload|unavailable|quota|rate/i.test(last) || !last ? 'busy' : last);
+}
+
 interface Found { title: string; author?: string; featured: boolean; source?: string; copies?: number; cover_image?: number; cover_box?: number[]; }
 
 async function isStaff(token: string): Promise<boolean> {
@@ -299,6 +353,15 @@ export async function POST(req: Request) {
   const frames = form.getAll('frames').filter((f): f is File => f instanceof File).slice(0, 60);
   const audio = form.get('audio');
   if (!frames.length) return Response.json({ error: 'no frames' }, { status: 400 });
+
+  if (form.get('mode') === 'corners') {
+    try {
+      const r = await askCorners(key, frames[0]);
+      return Response.json(r);
+    } catch (e) {
+      return Response.json({ error: (e as Error).message || 'failed' }, { status: 502 });
+    }
+  }
 
   const shelf = form.get('mode') === 'shelf';
   const parts: unknown[] = [{ text: shelf ? SHELF_PROMPT : PROMPT }];
