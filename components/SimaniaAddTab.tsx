@@ -41,6 +41,7 @@ interface Row {
   coverCorners: { x: number; y: number }[] | null; // the corners found in it (0 to 1)
   sourceUrl: string | null;       // a local preview address for the wider cut
   sourceSize: [number, number] | null;
+  roughCut: { x: number; y: number }[] | null; // where the rough cut lies, shown when no corners were found
   keepCover: boolean;             // save it as the book's cover on the site
   coverState: '' | 'saving' | 'saved' | 'failed';
 }
@@ -122,7 +123,7 @@ export default function SimaniaAddTab() {
         include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new',
         cover: b.cover ?? null, coverUrl: b.cover ? URL.createObjectURL(b.cover) : null, coverHq: !!b.coverHq, coverOdd: !!b.coverOdd,
         coverSource: b.coverSource ? new File([b.coverSource], 'cover.jpg', { type: b.coverSource.type || 'image/jpeg' }) : null, coverCorners: b.coverCorners ?? null,
-        sourceUrl: b.coverSource ? URL.createObjectURL(b.coverSource) : null, sourceSize: b.coverSourceSize ?? null,
+        sourceUrl: b.coverSource ? URL.createObjectURL(b.coverSource) : null, sourceSize: b.coverSourceSize ?? null, roughCut: b.coverCut ?? null,
         // Not when the site already shows a cover for this book, or when the cut looks wrong.
         keepCover: !!b.cover && !b.coverOdd && !(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].cover),
         coverState: '',
@@ -267,7 +268,7 @@ export default function SimaniaAddTab() {
   }
 
   function addManual() {
-    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, keepCover: false, coverState: '' }]);
+    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, keepCover: false, coverState: '' }]);
   }
 
   return (
@@ -348,17 +349,24 @@ export default function SimaniaAddTab() {
                           onClick={() => (r.coverSource ? setEditing(r.key) : setZoom({ url: r.coverUrl!, name: `הכריכה שנחתכה: ${r.title || 'ספר'}` }))}
                           aria-label={r.coverSource ? `תיקון פינות הכריכה${r.title ? ` של ${r.title}` : ''}` : `הגדלת הכריכה שנחתכה מהצילום${r.title ? ` של ${r.title}` : ''}`}
                           title={r.coverSource ? 'לחיצה לבדיקה ולתיקון של פינות הכריכה' : undefined}>
-                          {r.sourceUrl && r.sourceSize && r.coverCorners?.length === 4 ? (
-                            // The wider cut with the corners that were found, so a wrong cut shows at a glance.
-                            <svg className="add-corners" viewBox={`0 0 ${r.sourceSize[0]} ${r.sourceSize[1]}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="הצילום עם פינות הכריכה שנמצאו">
-                              <image href={r.sourceUrl} x="0" y="0" width={r.sourceSize[0]} height={r.sourceSize[1]} />
-                              <polygon points={r.coverCorners.map((p) => `${p.x * r.sourceSize![0]},${p.y * r.sourceSize![1]}`).join(' ')}
-                                fill="none" stroke="#f5c518" strokeWidth={Math.max(r.sourceSize[0], r.sourceSize[1]) / 70} strokeLinejoin="round" />
-                              {r.coverCorners.map((p, i) => (
-                                <circle key={i} cx={p.x * r.sourceSize![0]} cy={p.y * r.sourceSize![1]} r={Math.max(r.sourceSize![0], r.sourceSize![1]) / 30} fill="#f5c518" stroke="#fff" strokeWidth={Math.max(r.sourceSize![0], r.sourceSize![1]) / 150} />
-                              ))}
-                            </svg>
-                          ) : <img src={r.coverUrl} alt="כריכה מהצילום" />}
+                          {r.sourceUrl && r.sourceSize && (r.coverCorners?.length === 4 || r.roughCut?.length === 4) ? (() => {
+                            // The wider cut, with the corners that were found (yellow), or the rough cut when none were (dashed red).
+                            const [W, H] = r.sourceSize!, k = Math.max(W, H);
+                            const pts = (r.coverCorners?.length === 4 ? r.coverCorners : r.roughCut)!;
+                            const found = r.coverCorners?.length === 4;
+                            return (
+                              <svg className="add-corners" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" role="img"
+                                aria-label={found ? 'הצילום עם פינות הכריכה שנמצאו' : 'הצילום עם החיתוך הגס, בלי פינות'}>
+                                <image href={r.sourceUrl!} x="0" y="0" width={W} height={H} />
+                                <polygon points={pts.map((p) => `${p.x * W},${p.y * H}`).join(' ')} fill="none"
+                                  stroke={found ? '#f5c518' : '#e0413a'} strokeWidth={k / 70} strokeLinejoin="round"
+                                  strokeDasharray={found ? undefined : `${k / 25} ${k / 40}`} />
+                                {found && pts.map((p, i) => (
+                                  <circle key={i} cx={p.x * W} cy={p.y * H} r={k / 30} fill="#f5c518" stroke="#fff" strokeWidth={k / 150} />
+                                ))}
+                              </svg>
+                            );
+                          })() : <img src={r.coverUrl} alt="כריכה מהצילום" />}
                         </button>
                       : <div className="add-cover"><span>אין כריכה מהצילום</span></div>}
                     {r.cover && (
@@ -367,6 +375,7 @@ export default function SimaniaAddTab() {
                             onChange={(e) => update(r.key, { keepCover: e.target.checked })} /> שמירת הכריכה באתר</label>
                     )}
                     {r.coverState === 'failed' && <span className="add-cover-note err">השמירה נכשלה</span>}
+                    {r.coverSource && !r.coverCorners && r.coverState !== 'saved' && <span className="add-cover-note err">לא נמצאו פינות. לחצו לסימון</span>}
                     {r.coverOdd && r.coverState !== 'saved' && <span className="add-cover-note err">ייתכן שהכריכה לא נחתכה נכון. לחצו עליה כדי לתקן את הפינות</span>}
                   </div>
                   <div className="add-body">

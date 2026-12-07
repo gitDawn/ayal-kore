@@ -96,9 +96,12 @@ const CORNERS_SCHEMA = {
 /** The four corners of the cover in one cropped picture, or null. Tries a fast model, then the next, within 20 seconds. */
 async function askCorners(key: string, image: File): Promise<{ corners: number[][] | null; model: string }> {
   const parts = [{ text: CORNERS_PROMPT }, { inlineData: { mimeType: 'image/jpeg', data: await toBase64(image) } }];
-  const until = Date.now() + 20_000;
+  const until = Date.now() + 45_000;
   let last = '';
-  for (const [model, think] of [['gemini-3.5-flash', 'low'], ['gemini-3.5-flash-lite', 'low'], ['gemini-3.5-flash', 'low'], ['gemini-flash-latest', 'low']]) {
+  const models: [string, string][] = [['gemini-3.5-flash', 'low'], ['gemini-3.5-flash-lite', 'low'], ['gemini-flash-latest', 'low'], ['gemini-flash-lite-latest', 'low']];
+  // Gemini often answers "high demand" at once: keep trying the models in turn until the time limit.
+  for (let n = 0; ; n++) {
+    const [model, think] = models[n % models.length];
     const left = until - Date.now();
     if (left < 3_000) break;
     const ctrl = new AbortController();
@@ -111,7 +114,7 @@ async function askCorners(key: string, image: File): Promise<{ corners: number[]
         body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) { last = data?.error?.message || `Gemini ${res.status}`; await sleep(400); continue; }
+      if (!res.ok) { last = data?.error?.message || `Gemini ${res.status}`; await sleep(Math.min(300 * (n + 1), 1_500)); continue; }
       const text: string = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || '';
       const a = JSON.parse(text || '{}') as Record<string, unknown>;
       const pts = [a.top_left, a.top_right, a.bottom_right, a.bottom_left] as number[][];

@@ -291,6 +291,13 @@ const fullQuad = (w: number, h: number): Pt[] => [{ x: 0, y: 0 }, { x: w, y: 0 }
 
 export type { Pt as CropPoint };
 
+/** The cover's corners in a picture, found in the browser from colours and edges (fractions 0 to 1), or null. */
+export function findCornersIn(canvas: HTMLCanvasElement): Pt[] | null {
+  const d = toData(canvas, 0);
+  const q = findCorners(d);
+  return q ? q.map((p) => ({ x: p.x / d.width, y: p.y / d.height })) : null;
+}
+
 export default function CoverCropper({ file, onDone, onCancel, detect = true, start }: {
   file: File;
   /** false: start with the whole image selected instead of detecting the cover's corners. */
