@@ -89,6 +89,7 @@ export interface ScanBook {
   coverOdd?: boolean;                                          // the cut looks wrong (likely two books, or part of one)
   coverSource?: Blob;                                          // a wider cut around the cover, to fix the corners by hand
   coverCorners?: { x: number; y: number }[] | null;            // the corners found in it (0 to 1), clockwise from top left
+  coverSourceSize?: [number, number];                          // that wider cut's width and height in pixels
 }
 
 /** The image region (in the original picture) that each sent image shows. */
@@ -189,7 +190,7 @@ function straighten(src: HTMLCanvasElement, q: [number, number][], maxSide = 100
  * `img` that the sent image showed; `box` is [ymin, xmin, ymax, xmax] from 0 to 1000 within it.
  * The cover is then straightened by its four corners when they can be found, else the rough cut is kept.
  */
-async function cutCover(img: ImageBitmap, rect: Rect, box: number[] | undefined): Promise<{ blob: Blob; hq: boolean; area: number; ratio: number; straight: boolean; source: Blob | null; corners: { x: number; y: number }[] | null } | null> {
+async function cutCover(img: ImageBitmap, rect: Rect, box: number[] | undefined): Promise<{ blob: Blob; hq: boolean; area: number; ratio: number; straight: boolean; source: Blob | null; sourceSize: [number, number]; corners: { x: number; y: number }[] | null } | null> {
   if (!box || box.length !== 4 || box.some((v) => typeof v !== 'number' || v < 0 || v > 1000)) return null;
   const [y0, x0, y1, x1] = box;
   if (y1 - y0 < 30 || x1 - x0 < 20) return null;
@@ -214,7 +215,7 @@ async function cutCover(img: ImageBitmap, rect: Rect, box: number[] | undefined)
   const part = await createImageBitmap(canvas);
   const hq = canvas.width >= 450;
   try {
-    return { blob: await toSmallImage(part, hq ? 600 : 300), hq, area: canvas.width * canvas.height, ratio: canvas.height / canvas.width, straight: !!flat, source, corners };
+    return { blob: await toSmallImage(part, hq ? 600 : 300), hq, area: canvas.width * canvas.height, ratio: canvas.height / canvas.width, straight: !!flat, source, sourceSize: [small.width, small.height], corners };
   } finally { part.close(); }
 }
 
@@ -259,7 +260,7 @@ async function addCovers(books: ScanBook[], sources: { img: ImageBitmap; rect: R
       const cut = await cutCover(src.img, src.rect, b.cover_box).catch(() => null);
       if (!cut) continue;
       b.cover = cut.blob; b.coverHq = cut.hq; b.coverArea = cut.area;
-      b.coverSource = cut.source ?? undefined; b.coverCorners = cut.corners;
+      b.coverSource = cut.source ?? undefined; b.coverCorners = cut.corners; b.coverSourceSize = cut.sourceSize;
       // Most covers are 1.2 to 1.7 times taller than wide. Much taller is usually two books cut as one;
       // much wider than tall is usually part of a cover or two side by side.
       b.coverOdd = cut.ratio > 2.1 || cut.ratio < 0.6;
@@ -369,7 +370,7 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
       had.copies = Math.max(had.copies || 1, b.copies || 1);
       if (!had.author && b.author) had.author = b.author;
       if (!had.matches?.length && b.matches?.length) had.matches = b.matches;
-      if (b.cover && (!had.cover || (b.coverArea ?? 0) > (had.coverArea ?? 0))) { had.cover = b.cover; had.coverHq = b.coverHq; had.coverArea = b.coverArea; had.coverOdd = b.coverOdd; had.coverSource = b.coverSource; had.coverCorners = b.coverCorners; }
+      if (b.cover && (!had.cover || (b.coverArea ?? 0) > (had.coverArea ?? 0))) { had.cover = b.cover; had.coverHq = b.coverHq; had.coverArea = b.coverArea; had.coverOdd = b.coverOdd; had.coverSource = b.coverSource; had.coverCorners = b.coverCorners; had.coverSourceSize = b.coverSourceSize; }
     }
   }
   return { model: ok[0].model, frames: ok.reduce((a, r) => a + r.frames, 0), audio: false, books: [...seen.values()] };

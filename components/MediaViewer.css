@@ -23,3 +23,4 @@
 button.add-cover { border: 0; padding: 0; cursor: zoom-in; position: relative; }
 /* The whole cut is shown, not just its top, so a cut that took in two books is visible at a glance. */
 button.add-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+button.add-cover svg.add-corners { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

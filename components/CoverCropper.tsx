@@ -297,7 +297,8 @@ export default function CoverCropper({ file, onDone, onCancel, detect = true, st
   detect?: boolean;
   /** Corners already found elsewhere (fractions 0 to 1 of the image, clockwise from top left): start with them. */
   start?: Pt[] | null;
-  onDone: (img: ImageBitmap) => void;
+  /** The straightened cover, and the corners used (fractions 0 to 1 of the image, when it was not rotated). */
+  onDone: (img: ImageBitmap, corners?: Pt[]) => void;
   onCancel: () => void;
 }) {
   const [bmp, setBmp] = useState<ImageBitmap | null>(null);
@@ -393,7 +394,7 @@ export default function CoverCropper({ file, onDone, onCancel, detect = true, st
       const data = adjust(warped!, brightness, contrast, glare);
       c.width = data.width; c.height = data.height;
       c.getContext('2d')!.putImageData(data, 0, 0);
-      onDone(await createImageBitmap(c));
+      onDone(await createImageBitmap(c), rotate === 0 && src ? quad.map((p) => ({ x: p.x / src.width, y: p.y / src.height })) : undefined);
     } catch {
       setErr('השמירה נכשלה. נסו שוב.');
     }
