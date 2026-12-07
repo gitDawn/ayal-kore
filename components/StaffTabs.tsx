@@ -22,7 +22,7 @@ const PATHS: Record<Section, string> = {
   'simania-add': '/admin/simania-add',
 };
 export const BANNERS: Record<Section, [string, string]> = {
-  upload: ['עדכון מלאי', 'העלאת קובץ מלאי בפורמט CSV'],
+  upload: ['עדכון מלאי מקובץ', 'העלאת קובץ מלאי בפורמט CSV'],
   edit: ['עריכת ספרים', 'קטגוריות וכריכה לכל ספר'],
   covers: ['ייבוא כריכות', 'כריכות מגוגל ספרים, בדיקה ותיקון'],
   simania: ['עדכון מלאי סימניה', 'קריאת המלאי של החנות בסימניה ועדכון האתר'],
@@ -57,7 +57,7 @@ export default function StaffTabs({ section, uploader }: { section: Section; upl
         {tab('covers', 'ייבוא כריכות')}
         {tab('simania-add', 'כריכה מתוך תמונה')}
         {tab('simania', 'עדכון מלאי סימניה')}
-        {tab('upload', 'עדכון מלאי')}
+        {tab('upload', 'עדכון מלאי מקובץ')}
         {tab('searches', 'חיפושים באתר')}
         {tab('edit', 'עריכת ספרים')}
         {tab('recommendations', 'המלצות')}
