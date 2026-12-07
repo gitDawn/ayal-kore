@@ -1,0 +1,23 @@
+.media-strip { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.media-thumb {
+  position: relative; display: block; width: 96px; height: 96px; padding: 0; border: 1px solid var(--line);
+  border-radius: 8px; overflow: hidden; background: #111; cursor: zoom-in;
+}
+.media-thumb img, .media-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.media-thumb:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+.media-play {
+  position: absolute; inset: 0; margin: auto; width: 36px; height: 36px; border-radius: 50%;
+  background: rgba(0, 0, 0, .6); color: #fff; display: grid; place-items: center; font-size: 15px; padding-inline-start: 3px;
+}
+
+.media-box { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .85); display: grid; place-items: center; padding: 20px; cursor: zoom-out; }
+.media-stage { display: grid; gap: 10px; justify-items: center; cursor: default; }
+.media-stage img, .media-stage video { max-width: 92vw; max-height: 80vh; width: auto; height: auto; border-radius: 6px; background: #000; display: block; }
+.media-bar { display: flex; align-items: center; gap: 14px; color: #fff; font-size: 14px; min-height: 36px; }
+.media-bar button, .media-close {
+  width: 40px; height: 40px; border-radius: 50%; border: 0; background: #fff; color: #111; font-size: 20px; line-height: 1; cursor: pointer;
+}
+.media-close { position: absolute; top: 16px; inset-inline-end: 16px; font-size: 24px; }
+
+/* The cover cut from the photo opens large too. */
+button.add-cover { border: 0; padding: 0; cursor: zoom-in; }

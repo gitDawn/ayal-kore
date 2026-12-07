@@ -8,6 +8,7 @@ import './SimaniaSync.css';
 import './SimaniaAdd.css';
 import './BookEditor.css';
 import { scanImages, scanVideo, type ScanBook } from '@/lib/videoFrames';
+import { MediaLightbox, MediaStrip, useMediaUrls } from '@/components/MediaViewer';
 import { CONDITIONS, SimaniaBridge, fit, offerPrice, queriesFor, suggestPrice, type CatalogBook } from '@/lib/simania-bridge';
 import { bookKey, cleanList, fetchCategoryEdits, fileCategories } from '@/lib/categories';
 import { loadUniqueBooks } from '@/lib/catalog-client';
@@ -43,6 +44,8 @@ let nextKey = 1;
 
 export default function SimaniaAddTab() {
   const [files, setFiles] = useState<File[]>([]);
+  const media = useMediaUrls(files);
+  const [zoom, setZoom] = useState<{ url: string; name: string } | null>(null); // a cut cover shown large
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
@@ -261,6 +264,7 @@ export default function SimaniaAddTab() {
             <input type="file" accept="image/*,video/*" multiple disabled={!!busy}
               onChange={(e) => { setFiles([...(e.target.files ?? [])]); setRows([]); setDone(null); setError(''); }} />
             {files.length > 0 && !pickedOk && <span className="msg err" style={{ display: 'block', marginTop: 6 }}>אפשר לבחור כמה תמונות, או סרטון אחד בלבד.</span>}
+            {pickedOk && <MediaStrip media={media} />}
           </li>
           <li>
             <button className="btn dark" type="button" disabled={!pickedOk || !!busy} onClick={recognize}>זיהוי ספרים</button>
@@ -316,7 +320,10 @@ export default function SimaniaAddTab() {
                     <span>הוספה לסימניה</span>
                   </label>
                   <div className="add-coverbox">
-                    <div className="add-cover">{r.coverUrl ? <img src={r.coverUrl} alt="כריכה מהצילום" /> : <span>אין כריכה מהצילום</span>}</div>
+                    {r.coverUrl
+                      ? <button type="button" className="add-cover" onClick={() => setZoom({ url: r.coverUrl!, name: `הכריכה שנחתכה: ${r.title || 'ספר'}` })}
+                          aria-label={`הגדלת הכריכה שנחתכה מהצילום${r.title ? ` של ${r.title}` : ''}`}><img src={r.coverUrl} alt="כריכה מהצילום" /></button>
+                      : <div className="add-cover"><span>אין כריכה מהצילום</span></div>}
                     {r.cover && (
                       r.coverState === 'saved' ? <span className="add-cover-note ok">הכריכה נשמרה באתר ✓</span>
                         : <label className="add-cover-note"><input type="checkbox" checked={r.keepCover} disabled={r.coverState === 'saving'}
@@ -395,6 +402,7 @@ export default function SimaniaAddTab() {
           )}
         </section>
       )}
+      {zoom && <MediaLightbox media={[{ url: zoom.url, kind: 'image', name: zoom.name }]} start={0} onClose={() => setZoom(null)} />}
     </>
   );
 }
