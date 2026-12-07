@@ -126,8 +126,9 @@ export default function SimaniaAddTab() {
         cover: b.cover ?? null, coverUrl: b.cover ? URL.createObjectURL(b.cover) : null, coverHq: !!b.coverHq, coverOdd: !!b.coverOdd,
         coverSource: b.coverSource ? new File([b.coverSource], 'cover.jpg', { type: b.coverSource.type || 'image/jpeg' }) : null, coverCorners: b.coverCorners ?? null,
         sourceUrl: b.coverSource ? URL.createObjectURL(b.coverSource) : null, sourceSize: b.coverSourceSize ?? null, roughCut: b.coverCut ?? null,
-        // Not when the site already shows a cover for this book, or when the cut looks wrong.
-        keepCover: !!b.cover && !b.coverOdd && !(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].cover),
+        // Not when the site already shows a cover for this book, when the cut looks wrong, or when no corners were found
+        // (it is ticked once staff fix the corners by hand).
+        keepCover: !!b.cover && !b.coverOdd && !(b.coverSource && !b.coverCorners) && !(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].cover),
         coverState: '',
       }));
       rowsRef.current.forEach((r) => { if (r.coverUrl) URL.revokeObjectURL(r.coverUrl); if (r.sourceUrl) URL.revokeObjectURL(r.sourceUrl); });
