@@ -31,6 +31,7 @@ List every distinct book whose title you can actually read.
 - For a book whose FRONT COVER is visible: cover_image = the number of the image (0 = the first image sent) where that front cover
   is seen best (largest, sharpest, least hidden), and cover_box = [ymin, xmin, ymax, xmax] of the whole front cover in that image,
   each from 0 to 1000 relative to that image's height and width. Box the full cover edge to edge, not the title alone, and not a spine.
+  Each box holds exactly ONE book: when covers touch, lie one above the other or overlap, stop the box at this book's own edge.
   Leave both out for a book seen only by its spine, or when its cover is mostly hidden.`;
 
 const SCHEMA = {

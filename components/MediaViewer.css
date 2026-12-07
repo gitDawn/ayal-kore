@@ -20,4 +20,6 @@
 .media-close { position: absolute; top: 16px; inset-inline-end: 16px; font-size: 24px; }
 
 /* The cover cut from the photo opens large too. */
-button.add-cover { border: 0; padding: 0; cursor: zoom-in; }
+button.add-cover { border: 0; padding: 0; cursor: zoom-in; position: relative; }
+/* The whole cut is shown, not just its top, so a cut that took in two books is visible at a glance. */
+button.add-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }

@@ -86,6 +86,7 @@ export interface ScanBook {
   title: string; author?: string; featured: boolean; source?: string; copies?: number; matches: ScanMatch[];
   cover_image?: number; cover_box?: number[];                 // where Gemini saw the front cover (shelf mode)
   cover?: Blob; coverHq?: boolean; coverArea?: number;        // that cover, cut from the staff's own photo or video
+  coverOdd?: boolean;                                          // the cut looks wrong (likely two books, or part of one)
 }
 
 /** The image region (in the original picture) that each sent image shows. */
@@ -115,13 +116,50 @@ async function cutCover(img: ImageBitmap, rect: Rect, box: number[] | undefined)
   try { return { blob: await toSmallImage(part, hq ? 600 : 300), hq, area: w * h }; } finally { part.close(); }
 }
 
+/**
+ * A box that also takes in another book's cover (two covers that touch, boxed as one) is trimmed back to
+ * the side away from that cover. Boxes are [ymin, xmin, ymax, xmax] from 0 to 1000.
+ */
+function trimBoxes(books: ScanBook[]) {
+  const ok = (r?: number[]) => !!r && r.length === 4 && r[2] > r[0] && r[3] > r[1];
+  for (const a of books) {
+    if (!ok(a.cover_box)) continue;
+    for (const b of books) {
+      if (a === b || b.cover_image !== a.cover_image || !ok(b.cover_box)) continue;
+      const A = a.cover_box!, B = b.cover_box!;
+      const ih = Math.min(A[2], B[2]) - Math.max(A[0], B[0]), iw = Math.min(A[3], B[3]) - Math.max(A[1], B[1]);
+      if (ih <= 0 || iw <= 0) continue;
+      const areaA = (A[2] - A[0]) * (A[3] - A[1]), areaB = (B[2] - B[0]) * (B[3] - B[1]);
+      // Only when most of B lies inside A, and A is clearly the larger box.
+      if ((ih * iw) / areaB < 0.6 || areaA < areaB * 1.4) continue;
+      // Keep the largest part of A that is on one side of B.
+      const sides: [number, number[]][] = [
+        [(B[0] - A[0]) * (A[3] - A[1]), [A[0], A[1], B[0], A[3]]], // above B
+        [(A[2] - B[2]) * (A[3] - A[1]), [B[2], A[1], A[2], A[3]]], // below B
+        [(B[1] - A[1]) * (A[2] - A[0]), [A[0], A[1], A[2], B[1]]], // beside B (one side)
+        [(A[3] - B[3]) * (A[2] - A[0]), [A[0], B[3], A[2], A[3]]], // beside B (the other side)
+      ];
+      sides.sort((x, y) => y[0] - x[0]);
+      if (sides[0][0] > 0) a.cover_box = sides[0][1];
+    }
+  }
+}
+
 /** Attach the cut covers to the books found, from the images that were sent. */
 async function addCovers(books: ScanBook[], sources: { img: ImageBitmap; rect: Rect }[]) {
+  trimBoxes(books);
   for (const b of books) {
     const src = typeof b.cover_image === 'number' ? sources[b.cover_image] : undefined;
     if (!src) continue;
     const cut = await cutCover(src.img, src.rect, b.cover_box).catch(() => null);
-    if (cut) { b.cover = cut.blob; b.coverHq = cut.hq; b.coverArea = cut.area; }
+    if (cut) {
+      b.cover = cut.blob; b.coverHq = cut.hq; b.coverArea = cut.area;
+      // Most covers are 1.2 to 1.7 times taller than wide. Much taller is usually two books boxed as one;
+      // much wider than tall is usually part of a cover or two side by side.
+      const [y0, x0, y1, x1] = b.cover_box!;
+      const ratio = ((y1 - y0) * src.rect[3]) / ((x1 - x0) * src.rect[2]);
+      b.coverOdd = ratio > 2.1 || ratio < 0.6;
+    }
   }
 }
 export interface ScanResult { model: string; frames: number; audio: boolean; books: ScanBook[]; }
@@ -226,7 +264,7 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
       had.copies = Math.max(had.copies || 1, b.copies || 1);
       if (!had.author && b.author) had.author = b.author;
       if (!had.matches?.length && b.matches?.length) had.matches = b.matches;
-      if (b.cover && (!had.cover || (b.coverArea ?? 0) > (had.coverArea ?? 0))) { had.cover = b.cover; had.coverHq = b.coverHq; had.coverArea = b.coverArea; }
+      if (b.cover && (!had.cover || (b.coverArea ?? 0) > (had.coverArea ?? 0))) { had.cover = b.cover; had.coverHq = b.coverHq; had.coverArea = b.coverArea; had.coverOdd = b.coverOdd; }
     }
   }
   return { model: ok[0].model, frames: ok.reduce((a, r) => a + r.frames, 0), audio: false, books: [...seen.values()] };

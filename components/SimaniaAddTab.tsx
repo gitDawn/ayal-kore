@@ -35,6 +35,7 @@ interface Row {
   cover: Blob | null;             // the front cover cut from the staff's own photo or video
   coverUrl: string | null;        // a local preview address for it
   coverHq: boolean;
+  coverOdd: boolean;              // the cut looks wrong, so it is not saved unless staff tick it
   keepCover: boolean;             // save it as the book's cover on the site
   coverState: '' | 'saving' | 'saved' | 'failed';
 }
@@ -99,9 +100,9 @@ export default function SimaniaAddTab() {
         key: nextKey++, title: b.title, author: b.author || '', copies: b.copies || 1,
         inSite: b.matches?.[0] && b.matches[0].score >= 0.75 ? `${b.matches[0].title}${b.matches[0].inStock ? '' : ' (לא במלאי)'}` : null,
         include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new',
-        cover: b.cover ?? null, coverUrl: b.cover ? URL.createObjectURL(b.cover) : null, coverHq: !!b.coverHq,
-        // Not when the site already shows a cover for this book.
-        keepCover: !!b.cover && !(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].cover),
+        cover: b.cover ?? null, coverUrl: b.cover ? URL.createObjectURL(b.cover) : null, coverHq: !!b.coverHq, coverOdd: !!b.coverOdd,
+        // Not when the site already shows a cover for this book, or when the cut looks wrong.
+        keepCover: !!b.cover && !b.coverOdd && !(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].cover),
         coverState: '',
       }));
       rowsRef.current.forEach((r) => r.coverUrl && URL.revokeObjectURL(r.coverUrl));
@@ -244,7 +245,7 @@ export default function SimaniaAddTab() {
   }
 
   function addManual() {
-    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, keepCover: false, coverState: '' }]);
+    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, keepCover: false, coverState: '' }]);
   }
 
   return (
@@ -330,6 +331,7 @@ export default function SimaniaAddTab() {
                             onChange={(e) => update(r.key, { keepCover: e.target.checked })} /> שמירת הכריכה באתר</label>
                     )}
                     {r.coverState === 'failed' && <span className="add-cover-note err">השמירה נכשלה</span>}
+                    {r.coverOdd && r.coverState !== 'saved' && <span className="add-cover-note err">ייתכן שהכריכה לא נחתכה נכון. לחצו עליה לבדיקה</span>}
                   </div>
                   <div className="add-body">
                     <div className="add-found">
