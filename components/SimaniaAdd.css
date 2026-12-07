@@ -33,3 +33,16 @@
 .batch-cat { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--row-alt); }
 .batch-cat .muted { font-size: 13px; color: var(--muted); }
 .add-price-note { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+/* Covers saved from photos: date, book, cover and source photo */
+.cover-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cover-log li { display: grid; grid-template-columns: 110px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #eee3cf; }
+.cover-log-date { font-size: 13px; color: #6b5b4a; }
+.cover-log-book { min-width: 0; overflow-wrap: anywhere; }
+.cover-log-pics { display: flex; gap: 6px; align-items: center; }
+.cover-log-pics button { padding: 0; border: 1px solid #ddd0b8; border-radius: 6px; background: #faf6ee; cursor: zoom-in; width: 56px; height: 72px; overflow: hidden; }
+.cover-log-pics img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (max-width: 560px) {
+  .cover-log li { grid-template-columns: 1fr auto; }
+  .cover-log-date { grid-column: 1 / -1; }
+}

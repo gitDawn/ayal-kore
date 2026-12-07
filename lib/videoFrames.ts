@@ -92,6 +92,7 @@ export interface ScanBook {
   coverCorners?: { x: number; y: number }[] | null;            // the corners found in it (0 to 1), clockwise from top left
   coverSourceSize?: [number, number];                          // that wider cut's width and height in pixels
   coverCut?: { x: number; y: number }[];                       // the rough cut used when no corners were found (0 to 1 of the wider cut)
+  coverPhoto?: Blob;                                           // the photo (or video frame) the cover was cut from
 }
 
 /** The image region (in the original picture) that each sent image shows. */
@@ -262,7 +263,7 @@ function trimBoxes(books: ScanBook[]) {
 }
 
 /** Attach the cut covers to the books found, from the images that were sent (four at a time). */
-async function addCovers(books: ScanBook[], sources: { img: ImageBitmap; rect: Rect }[]) {
+async function addCovers(books: ScanBook[], sources: { img: ImageBitmap; rect: Rect; photo?: Blob }[]) {
   trimBoxes(books);
   const todo = books.filter((b) => typeof b.cover_image === 'number' && sources[b.cover_image!]);
   let next = 0;
@@ -273,7 +274,7 @@ async function addCovers(books: ScanBook[], sources: { img: ImageBitmap; rect: R
       const cut = await cutCover(src.img, src.rect, b.cover_box).catch(() => null);
       if (!cut) continue;
       b.cover = cut.blob; b.coverHq = cut.hq; b.coverArea = cut.area;
-      b.coverSource = cut.source ?? undefined; b.coverCorners = cut.corners; b.coverSourceSize = cut.sourceSize; b.coverCut = cut.cut;
+      b.coverSource = cut.source ?? undefined; b.coverCorners = cut.corners; b.coverSourceSize = cut.sourceSize; b.coverCut = cut.cut; b.coverPhoto = src.photo;
       // Most covers are 1.2 to 1.7 times taller than wide. Much taller is usually two books cut as one;
       // much wider than tall is usually part of a cover or two side by side.
       b.coverOdd = cut.ratio > 2.1 || cut.ratio < 0.6;
@@ -312,7 +313,7 @@ export async function scanVideo(file: File, onProgress: (text: string) => void, 
   if (mode === 'shelf') {
     onProgress('חותך כריכות מהסרטון…');
     const imgs = await Promise.all(parts.map((b) => createImageBitmap(b)));
-    await addCovers(res.books, imgs.map((img) => ({ img, rect: [0, 0, img.width, img.height] as Rect })));
+    await addCovers(res.books, imgs.map((img, i) => ({ img, rect: [0, 0, img.width, img.height] as Rect, photo: parts[i] })));
     imgs.forEach((i) => i.close());
   }
   return res;
@@ -351,7 +352,7 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
     try {
       const res = await sendScan(form, () => {});
       // Covers are cut from the original photo at full resolution.
-      await addCovers(res.books, rects.map((rect) => ({ img, rect })));
+      await addCovers(res.books, rects.map((rect) => ({ img, rect, photo: file })));
       return res;
     } finally { img.close(); }
   };
@@ -383,7 +384,7 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
       had.copies = Math.max(had.copies || 1, b.copies || 1);
       if (!had.author && b.author) had.author = b.author;
       if (!had.matches?.length && b.matches?.length) had.matches = b.matches;
-      if (b.cover && (!had.cover || (b.coverArea ?? 0) > (had.coverArea ?? 0))) { had.cover = b.cover; had.coverHq = b.coverHq; had.coverArea = b.coverArea; had.coverOdd = b.coverOdd; had.coverSource = b.coverSource; had.coverCorners = b.coverCorners; had.coverSourceSize = b.coverSourceSize; had.coverCut = b.coverCut; }
+      if (b.cover && (!had.cover || (b.coverArea ?? 0) > (had.coverArea ?? 0))) { had.cover = b.cover; had.coverHq = b.coverHq; had.coverArea = b.coverArea; had.coverOdd = b.coverOdd; had.coverSource = b.coverSource; had.coverCorners = b.coverCorners; had.coverSourceSize = b.coverSourceSize; had.coverCut = b.coverCut; had.coverPhoto = b.coverPhoto; }
     }
   }
   return { model: ok[0].model, frames: ok.reduce((a, r) => a + r.frames, 0), audio: false, books: [...seen.values()] };

@@ -16,6 +16,8 @@ import TagInput from './TagInput';
 import { saveCover, toSmallImage } from '@/lib/covers';
 import CoverCropper from '@/components/CoverCropper';
 import { supabase } from '@/lib/supabase';
+import { CoverLogger } from '@/lib/coverLog';
+import CoverLog from '@/components/CoverLog';
 
 type Status = 'new' | 'searching' | 'ready' | 'nomatch' | 'owned' | 'adding' | 'added' | 'failed';
 
@@ -43,6 +45,7 @@ interface Row {
   sourceUrl: string | null;       // a local preview address for the wider cut
   sourceSize: [number, number] | null;
   roughCut: { x: number; y: number }[] | null; // where the rough cut lies, shown when no corners were found
+  coverPhoto: Blob | null;        // the photo the cover was cut from, kept in the record of saved covers
   keepCover: boolean;             // save it as the book's cover on the site
   coverState: '' | 'saving' | 'saved' | 'failed';
 }
@@ -77,6 +80,9 @@ export default function SimaniaAddTab() {
   const [connected, setConnected] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [done, setDone] = useState<{ added: number; failed: number } | null>(null);
+  const logger = useRef(new CoverLogger());
+  const [logVersion, setLogVersion] = useState(0); // reloads the record of saved covers
+  const [logFailed, setLogFailed] = useState(0);   // covers saved, but not recorded
   const bridge = useRef<SimaniaBridge | null>(null);
   const rowsRef = useRef<Row[]>([]);
   rowsRef.current = rows;
@@ -125,7 +131,7 @@ export default function SimaniaAddTab() {
         include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new',
         cover: b.cover ?? null, coverUrl: b.cover ? URL.createObjectURL(b.cover) : null, coverHq: !!b.coverHq, coverOdd: !!b.coverOdd,
         coverSource: b.coverSource ? new File([b.coverSource], 'cover.jpg', { type: b.coverSource.type || 'image/jpeg' }) : null, coverCorners: b.coverCorners ?? null,
-        sourceUrl: b.coverSource ? URL.createObjectURL(b.coverSource) : null, sourceSize: b.coverSourceSize ?? null, roughCut: b.coverCut ?? null,
+        sourceUrl: b.coverSource ? URL.createObjectURL(b.coverSource) : null, sourceSize: b.coverSourceSize ?? null, roughCut: b.coverCut ?? null, coverPhoto: b.coverPhoto ?? null,
         // Not when the site already shows a cover for this book, when the cut looks wrong, or when no corners were found
         // (it is ticked once staff fix the corners by hand).
         keepCover: !!b.cover && !b.coverOdd && !(b.coverSource && !b.coverCorners) && !(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].cover),
@@ -232,13 +238,17 @@ export default function SimaniaAddTab() {
       try {
         const key = bookKey(c.title, c.author || '');
         const { data } = await supabase().from('book_covers').select('path').eq('book_key', key).maybeSingle();
-        await saveCover({ key, title: c.title, author: c.author || '' }, r.cover, 'staff', { hq: r.coverHq, query: 'צילום של הצוות' }, data?.path ?? null);
+        const sitePath = await saveCover({ key, title: c.title, author: c.author || '' }, r.cover, 'staff', { hq: r.coverHq, query: 'צילום של הצוות' }, data?.path ?? null);
         update(r.key, { coverState: 'saved' });
         saved++;
+        // Keep a record: the date, the book, a copy of the cover and the photo it came from.
+        try { await logger.current.log({ key, title: c.title, author: c.author || '' }, r.cover, r.coverPhoto, r.coverCorners, sitePath); }
+        catch { setLogFailed((n) => n + 1); }
       } catch {
         update(r.key, { coverState: 'failed' });
       }
     }
+    setLogVersion((v) => v + 1);
     return saved;
   }
 
@@ -280,7 +290,7 @@ export default function SimaniaAddTab() {
   }
 
   function addManual() {
-    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, site: null, include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, keepCover: false, coverState: '' }]);
+    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, site: null, include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, coverPhoto: null, keepCover: false, coverState: '' }]);
   }
 
   return (
@@ -325,6 +335,7 @@ export default function SimaniaAddTab() {
 
         {busy && <p className="status" style={{ textAlign: 'start' }}>{busy}</p>}
         {error && <p className="msg err">{error}</p>}
+        {logFailed > 0 && <p className="msg err">{logFailed} כריכות נשמרו באתר, אבל לא נרשמו במעקב שלמטה.</p>}
       </section>
 
       {rows.length > 0 && (
@@ -461,6 +472,7 @@ export default function SimaniaAddTab() {
           )}
         </section>
       )}
+      <CoverLog version={logVersion} />
       {editing !== null && (() => {
         const r = rows.find((x) => x.key === editing);
         return r?.coverSource ? (
