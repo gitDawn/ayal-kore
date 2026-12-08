@@ -18,7 +18,3 @@
 @media (max-width: 560px) { .home-rec-row { grid-auto-columns: 120px; gap: 10px; } }
 /* Price and a quick "add to reading list" button, below the book's link. */
 .home-rec-bottom { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.quick-add { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--ink); background: #fff; color: var(--ink); font: inherit; font-size: 18px; font-weight: 700; line-height: 1; display: inline-grid; place-items: center; cursor: pointer; padding: 0; }
-.quick-add:hover { background: #f1e4cc; }
-.quick-add.on { background: #5a1f1f; border-color: #5a1f1f; color: #fff; font-size: 15px; }
-.quick-add:focus-visible { outline: 3px solid #c9a227; outline-offset: 2px; }

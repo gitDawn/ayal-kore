@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { SiteNav, SiteFoot, StoreStrip } from '@/components/Chrome';
 import FacebookVideo from '@/components/FacebookVideo';
 import ReadingList from '@/components/ReadingList';
+import QuickAdd from '@/components/QuickAdd';
 import { getCatalog } from '@/lib/server-catalog';
 import { fetchPublished, imageUrl } from '@/lib/recommendations';
 import { SITE_NAME, formatPrice } from '@/lib/inventory';
@@ -67,12 +68,13 @@ export default async function RecommendationsPage() {
                             <div className="book-info">
                               <h4 className="book-title">{b!.title}</h4>
                               {b!.author && <div className="book-author">{b!.author}</div>}
-                              <div className="book-bottom">
-                                {b!.inStock ? <span className="book-price">{b!.copies.length > 1 ? 'מ־' : ''}{formatPrice(b!.copies[0].price)}</span> : <span className="badge out">לא במלאי</span>}
-                                {b!.copies[0].condition && b!.inStock && <span className="badge">{b!.copies[0].condition}</span>}
-                              </div>
                             </div>
                           </Link>
+                          <div className="book-bottom">
+                            {b!.inStock ? <span className="book-price">{b!.copies.length > 1 ? 'מ־' : ''}{formatPrice(b!.copies[0].price)}</span> : <span className="badge out">לא במלאי</span>}
+                            {b!.copies[0].condition && b!.inStock && <span className="badge">{b!.copies[0].condition}</span>}
+                            {b!.inStock && <QuickAdd row={b!.copies[0].row} title={b!.title} />}
+                          </div>
                         </li>
                       ))}
                     </ul>

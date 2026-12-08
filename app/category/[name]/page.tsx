@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { SiteNav, SiteFoot, StoreStrip } from '@/components/Chrome';
+import QuickAdd from '@/components/QuickAdd';
+import ReadingList from '@/components/ReadingList';
 import { getCatalog } from '@/lib/server-catalog';
 import { categoryPath } from '@/lib/bookUrl';
 import { SITE_NAME, formatPrice } from '@/lib/inventory';
@@ -65,16 +67,17 @@ export default async function CategoryPage({ params, searchParams }: Props) {
                     <div className="book-info">
                       <h2 className="book-title">{b.title}</h2>
                       {b.author && <div className="book-author">{b.author}</div>}
-                      <div className="book-bottom">
-                        {b.inStock ? (
-                          <>
-                            <span className="book-price">{b.copies.length > 1 ? 'מ־' : ''}{formatPrice(b.copies[0].price)}</span>
-                            {b.copies[0].condition && <span className="badge">{b.copies[0].condition}</span>}
-                          </>
-                        ) : <span className="badge out">לא במלאי</span>}
-                      </div>
                     </div>
                   </Link>
+                  <div className="book-bottom">
+                    {b.inStock ? (
+                      <>
+                        <span className="book-price">{b.copies.length > 1 ? 'מ־' : ''}{formatPrice(b.copies[0].price)}</span>
+                        {b.copies[0].condition && <span className="badge">{b.copies[0].condition}</span>}
+                        <QuickAdd row={b.copies[0].row} title={b.title} />
+                      </>
+                    ) : <span className="badge out">לא במלאי</span>}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -89,6 +92,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
           <StoreStrip />
         </div>
       </main>
+      <ReadingList />
       <SiteFoot />
     </>
   );
