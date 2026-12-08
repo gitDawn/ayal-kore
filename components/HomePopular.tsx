@@ -1,5 +1,6 @@
 // Home page: popular books in stock, only those with a cover, as a grid with price.
 import Link from 'next/link';
+import QuickAdd from './QuickAdd';
 import { getCatalog, type Book } from '@/lib/server-catalog';
 import { fetchPopularKeys } from '@/lib/popular';
 import { formatPrice } from '@/lib/inventory';
@@ -40,8 +41,11 @@ export default async function HomePopular() {
               </div>
               <span className="home-rec-title">{b.title}</span>
               {b.author && <span className="home-rec-author">{b.author}</span>}
-              <span className="book-price">{b.copies.length > 1 ? 'מ־' : ''}{formatPrice(b.copies[0].price)}</span>
             </Link>
+            <div className="home-rec-bottom">
+              <span className="book-price">{b.copies.length > 1 ? 'מ־' : ''}{formatPrice(b.copies[0].price)}</span>
+              {b.inStock && b.copies[0] && <QuickAdd row={b.copies[0].row} title={b.title} />}
+            </div>
           </li>
         ))}
       </ul>
