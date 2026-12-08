@@ -10,6 +10,27 @@ const MAX_AGE_MS = 24 * 3600 * 1000;
 
 interface Row { book_key: string; market: { views?: number | null; sellers?: number | null } | null; tags: string[] | null }
 
+export interface Interest { score: number; views: number; wanted: boolean }
+
+/** Staff only: how popular each book is on Simania (views, plus a bonus when people look for it). */
+export async function fetchInterest(): Promise<Map<string, Interest>> {
+  const sb = supabase();
+  const out = new Map<string, Interest>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('simania_items').select('book_key,market,tags').range(from, from + 999);
+    if (error) throw error;
+    for (const r of (data ?? []) as Row[]) {
+      if (!r.book_key) continue;
+      const views = Number(r.market?.views) || 0, wanted = !!r.tags?.includes('מבוקש');
+      const score = views + (wanted ? 500 : 0);
+      const had = out.get(r.book_key);
+      if (!had || score > had.score) out.set(r.book_key, { score, views, wanted });
+    }
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
 /** Rebuild the ranking from Simania's data (staff only). Skips when it is less than a day old, unless forced. */
 export async function refreshPopular(force = false): Promise<number | null> {
   const sb = supabase();

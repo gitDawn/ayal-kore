@@ -13,13 +13,14 @@ import SearchStats from '@/components/SearchStats';
 import RecommendationsAdmin from '@/components/RecommendationsAdmin';
 import BackupTab from '@/components/BackupTab';
 import SimaniaAddTab from '@/components/SimaniaAddTab';
+import MissingCovers from '@/components/MissingCovers';
 
-export type Section = 'upload' | 'edit' | 'covers' | 'simania' | 'searches' | 'recommendations' | 'backup' | 'simania-add';
+export type Section = 'upload' | 'edit' | 'covers' | 'simania' | 'searches' | 'recommendations' | 'backup' | 'simania-add' | 'missing';
 
 const PATHS: Record<Section, string> = {
   upload: '/admin/upload', edit: '/admin/edit-books', covers: '/admin', simania: '/admin/simania',
   searches: '/admin/searches', recommendations: '/admin/recommendations', backup: '/admin/backup',
-  'simania-add': '/admin/simania-add',
+  'simania-add': '/admin/simania-add', missing: '/admin/missing-covers',
 };
 export const BANNERS: Record<Section, [string, string]> = {
   upload: ['עדכון מלאי מקובץ', 'העלאת קובץ מלאי בפורמט CSV'],
@@ -29,6 +30,7 @@ export const BANNERS: Record<Section, [string, string]> = {
   searches: ['חיפושים באתר', 'מה מבקרים מחפשים, ומה חיפשו ולא מצאו'],
   recommendations: ['המלצות', 'סרטונים מפייסבוק והספרים שמופיעים בהם'],
   backup: ['גיבוי', 'הורדת הנתונים והכריכות למחשב'],
+  missing: ['כריכות חסרות', 'ספרים במלאי בלי כריכה באתר, מהפופולרי ביותר'],
   'simania-add': ['כריכה מתוך תמונה', 'זיהוי ספרים וכריכות מתמונה או סרטון, שמירת הכריכות באתר והוספה לסימניה'],
 };
 
@@ -38,6 +40,7 @@ export function useSection(): Section {
   if (p.endsWith('/edit-books')) return 'edit';
   if (p.endsWith('/covers')) return 'covers';
   if (p.endsWith('/simania-add')) return 'simania-add';
+  if (p.endsWith('/missing-covers')) return 'missing';
   if (p.endsWith('/simania')) return 'simania';
   if (p.endsWith('/searches')) return 'searches';
   if (p.endsWith('/recommendations')) return 'recommendations';
@@ -55,6 +58,7 @@ export default function StaffTabs({ section, uploader }: { section: Section; upl
     <>
       <div className="chips" role="tablist" style={{ justifyContent: 'flex-start', margin: 0 }}>
         {tab('covers', 'ייבוא כריכות')}
+        {tab('missing', 'כריכות חסרות')}
         {tab('simania-add', 'כריכה מתוך תמונה')}
         {tab('simania', 'עדכון מלאי סימניה')}
         {tab('upload', 'עדכון מלאי מקובץ')}
@@ -66,6 +70,7 @@ export default function StaffTabs({ section, uploader }: { section: Section; upl
       {section === 'upload' ? uploader
         : section === 'simania' ? <><SimaniaSync /><SimaniaTab /></>
         : section === 'simania-add' ? <SimaniaAddTab />
+        : section === 'missing' ? <MissingCovers />
         : section === 'searches' ? <SearchStats />
         : section === 'recommendations' ? <RecommendationsAdmin />
         : section === 'backup' ? <BackupTab />

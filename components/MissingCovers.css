@@ -1,0 +1,12 @@
+.mc-filter { width: 100%; max-width: 360px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 14px; }
+.mc-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.mc-list li { display: grid; grid-template-columns: 44px minmax(0, 1fr) 130px 170px; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.mc-rank { color: var(--muted); font-size: 13px; text-align: center; }
+.mc-book a { color: var(--ink); }
+.mc-book { overflow-wrap: anywhere; }
+.mc-wanted { margin-inline-start: 6px; background: #fbe1e1; color: #9b2525; border-radius: 999px; padding: 0 8px; font-size: 12px; font-weight: 700; }
+.mc-why { font-size: 12.5px; }
+@media (max-width: 640px) {
+  .mc-list li { grid-template-columns: 34px minmax(0, 1fr); row-gap: 2px; }
+  .mc-pop, .mc-why { grid-column: 2; font-size: 12.5px; }
+}

@@ -1,6 +1,6 @@
 // Staff-side helper: the current inventory as one entry per distinct book.
 import { publicFileUrl, supabase, type InventoryVersion } from './supabase';
-import { A, T, decodeSnapshot, norm, type BookRow } from './inventory';
+import { A, T, decodeSnapshot, inStock, norm, type BookRow } from './inventory';
 import { rowKey } from './categories';
 
 export interface Book {
@@ -9,6 +9,7 @@ export interface Book {
   copies: number;
   t: string;
   a: string;
+  inStock: boolean; // at least one copy is in stock
 }
 
 export async function loadUniqueBooks(): Promise<Book[]> {
@@ -24,8 +25,8 @@ export async function loadUniqueBooks(): Promise<Book[]> {
   for (const row of snap.rows) {
     const key = rowKey(row);
     const b = byKey.get(key);
-    if (b) b.copies++;
-    else byKey.set(key, { key, row, copies: 1, t: norm(row[T]), a: norm(row[A]) });
+    if (b) { b.copies++; if (inStock(row)) b.inStock = true; }
+    else byKey.set(key, { key, row, copies: 1, t: norm(row[T]), a: norm(row[A]), inStock: inStock(row) });
   }
   return [...byKey.values()];
 }
