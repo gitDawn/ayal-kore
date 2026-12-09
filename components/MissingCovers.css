@@ -10,3 +10,11 @@
   .mc-list li { grid-template-columns: 34px minmax(0, 1fr); row-gap: 2px; }
   .mc-pop, .mc-why { grid-column: 2; font-size: 12.5px; }
 }
+/* Cover buttons on each row, on a line of their own */
+.mc-actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mc-actions .btn { font-size: 13px; padding: 5px 12px; text-decoration: none; }
+.mc-thumb { width: 44px; height: 60px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); }
+.mc-err { color: var(--danger, #b03a3a); font-size: 12.5px; }
+.mc-list li.done { background: #f2faf4; }
+.mc-list li.done .mc-why { color: #2d7a45; font-weight: 700; }
+.mc-saved-count { color: #2d7a45; font-weight: 700; }
