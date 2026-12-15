@@ -15,10 +15,10 @@
 .bar { height: 10px; background: var(--line); border-radius: 999px; overflow: hidden; display: block; }
 .bar > div, .bar > span { display: block; height: 100%; background: var(--chip-on); border-radius: 999px; }
 .age-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; }
-.age-list li { display: grid; grid-template-columns: 150px 1fr 130px; gap: 10px; align-items: center; }
-.age-list .num { text-align: end; font-weight: 600; }
+.age-list li { display: grid; grid-template-columns: 150px auto; justify-content: start; gap: 16px; align-items: center; }
+.age-list .num { font-weight: 600; }
 .age-list .num small { color: var(--muted); font-weight: 400; }
-@media (max-width: 560px) { .age-list li { grid-template-columns: 1fr auto; } .age-list .bar { grid-column: 1 / -1; grid-row: 2; } }
+@media (max-width: 560px) { .age-list li { grid-template-columns: 1fr auto; } }
 .sim-list .body a.ext { color: var(--muted); font-size: 13px; text-decoration: underline; justify-self: start; }
 .sim-list .ext-links { display: flex; gap: 14px; flex-wrap: wrap; }
 .sim-list a.img { text-decoration: none; cursor: pointer; }

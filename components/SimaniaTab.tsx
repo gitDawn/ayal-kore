@@ -157,7 +157,6 @@ export default function SimaniaTab() {
               {stats.ages.map((a) => (
                 <li key={a.label}>
                   <span className="lbl">{a.label}</span>
-                  <span className="bar"><span style={{ width: pct(a.n, Math.max(...stats.ages.map((x) => x.n))) }} /></span>
                   <span className="num">{a.n.toLocaleString('he-IL')} <small>({pct(a.n, stats.total)})</small></span>
                 </li>
               ))}
