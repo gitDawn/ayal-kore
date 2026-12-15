@@ -3,7 +3,7 @@
 // Floating "reading list" button and its panel: the list, and sending it to oneself
 // through the visitor's own mail app (or the phone's share menu).
 import { useEffect, useState } from 'react';
-import { SITE_NAME, STORE_PHONE } from '@/lib/inventory';
+import { SITE_NAME, STORE_PHONE, formatPrice } from '@/lib/inventory';
 import { clearList, removeItem, useReadingList, type ListItem } from '@/lib/readingList';
 
 const STORE_ADDRESS = 'רחוב השקמה 1, אזור';
@@ -11,7 +11,7 @@ const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
 
 function listText(items: ListItem[]) {
   const lines = items.map((i, n) => {
-    const details = [i.author, `${i.price} ₪`, i.condition].filter(Boolean).join(' · ');
+    const details = [i.author, formatPrice(i.price), i.condition].filter(Boolean).join(' · ');
     return `${n + 1}. ${i.title}${details ? ` (${details})` : ''}`;
   });
   return [
@@ -79,7 +79,7 @@ export default function ReadingList() {
                     <li key={i.id}>
                       <div>
                         <b>{i.title}</b>
-                        <span>{[i.author, `${i.price} ₪`, i.condition].filter(Boolean).join(' · ')}</span>
+                        <span>{[i.author, formatPrice(i.price), i.condition].filter(Boolean).join(' · ')}</span>
                       </div>
                       <button type="button" className="rl-remove" aria-label={`הסרת ${i.title} מהרשימה`} onClick={() => removeItem(i.id)}>×</button>
                     </li>

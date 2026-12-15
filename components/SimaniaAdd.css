@@ -1,8 +1,9 @@
 .add-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .add-row { display: grid; grid-template-columns: auto 96px 1fr auto; gap: 12px; align-items: start; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: #fff; }
 .add-row.off { opacity: .6; }
-.add-row.s-added { border-color: #8bc49a; background: #f4fbf6; opacity: 1; }
+.add-row.s-added, .add-row.s-site { border-color: #8bc49a; background: #f4fbf6; opacity: 1; }
 .add-row.s-failed { border-color: #e2a0a0; }
+.add-picks { display: grid; gap: 10px; align-content: start; }
 .add-include { display: grid; justify-items: center; gap: 2px; width: 58px; margin-top: 4px; font-size: 11px; line-height: 1.2; text-align: center; color: var(--muted); cursor: pointer; }
 .add-include input { width: 18px; height: 18px; margin: 0; }
 .add-cover { width: 96px; height: 124px; display: grid; place-items: center; background: var(--row-alt); border-radius: 4px; overflow: hidden; font-size: 11px; color: var(--muted); text-align: center; }

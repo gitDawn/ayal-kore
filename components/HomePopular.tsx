@@ -43,7 +43,7 @@ export default async function HomePopular() {
               {b.author && <span className="home-rec-author">{b.author}</span>}
             </Link>
             <div className="home-rec-bottom">
-              <span className="book-price">{b.copies.length > 1 ? 'מ־' : ''}{formatPrice(b.copies[0].price)}</span>
+              <span className="book-price">{b.copies.length > 1 && b.copies[0].price > 0 ? 'מ־' : ''}{formatPrice(b.copies[0].price)}</span>
               {b.inStock && b.copies[0] && <QuickAdd row={b.copies[0].row} title={b.title} />}
             </div>
           </li>

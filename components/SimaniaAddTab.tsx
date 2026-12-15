@@ -18,8 +18,9 @@ import CoverCropper from '@/components/CoverCropper';
 import { supabase } from '@/lib/supabase';
 import { CoverLogger } from '@/lib/coverLog';
 import CoverLog from '@/components/CoverLog';
+import { addSiteOnlyBooks } from '@/lib/siteOnly';
 
-type Status = 'new' | 'searching' | 'ready' | 'nomatch' | 'owned' | 'adding' | 'added' | 'failed';
+type Status = 'new' | 'searching' | 'ready' | 'nomatch' | 'owned' | 'adding' | 'added' | 'failed' | 'site';
 
 interface Row {
   key: number;
@@ -29,6 +30,8 @@ interface Row {
   inSite: string | null;          // a matching book already on the site, for information
   site: { title: string; author: string } | null; // that book's title and author as the site lists them
   include: boolean;
+  siteInStock: boolean;           // the matching book on the site is in stock already
+  siteOnly: boolean;              // add it to the site without a price ("לבדיקה במחסן")
   candidates: CatalogBook[];
   chosen: number | null;          // bookId on Simania
   condition: number;
@@ -131,6 +134,8 @@ export default function SimaniaAddTab() {
         inSite: b.matches?.[0] && b.matches[0].score >= 0.75 ? `${b.matches[0].title}${b.matches[0].inStock ? '' : ' (לא במלאי)'}` : null,
         site: b.matches?.[0] && b.matches[0].score >= 0.75 ? { title: b.matches[0].title, author: b.matches[0].author || '' } : null,
         include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new',
+        siteInStock: !!(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].inStock),
+        siteOnly: !(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].inStock),
         cover: b.cover ?? null, coverUrl: b.cover ? URL.createObjectURL(b.cover) : null, coverHq: !!b.coverHq, coverOdd: !!b.coverOdd,
         coverSource: b.coverSource ? new File([b.coverSource], 'cover.jpg', { type: b.coverSource.type || 'image/jpeg' }) : null, coverCorners: b.coverCorners ?? null,
         sourceUrl: b.coverSource ? URL.createObjectURL(b.coverSource) : null, sourceSize: b.coverSourceSize ?? null, roughCut: b.coverCut ?? null, coverPhoto: b.coverPhoto ?? null,
@@ -268,6 +273,35 @@ export default function SimaniaAddTab() {
     } finally { setBusy(''); }
   }
 
+  // Books to add to the site only, without a price: not in stock on the site, and not added already.
+  const siteOnlyRows = rows.filter((r) => r.siteOnly && !r.siteInStock && r.status !== 'added' && r.status !== 'site' && r.status !== 'adding' && coverBook(r));
+  const [siteMsg, setSiteMsg] = useState('');
+
+  async function addSiteOnly() {
+    if (!siteOnlyRows.length) return;
+    const covers = siteOnlyRows.filter((r) => r.keepCover && r.cover && r.coverState !== 'saved').length;
+    const catText = hasBatchCat ? ` קטגוריה באתר: ${[cleanList(batchCats).join(', '), cleanList(batchSubs).join(', ')].filter(Boolean).join(' › ')}.` : '';
+    if (!window.confirm(`להוסיף לאתר ${siteOnlyRows.length} ספרים בלי מחיר? באתר יופיע "לבדיקה במחסן" במקום מחיר. הם לא יתווספו לסימניה.${covers ? ` ${covers} כריכות מהצילום יישמרו.` : ''}${catText}`)) return;
+    setError(''); setSiteMsg(''); setCatMsg(''); setBusy('מוסיף ספרים לאתר…');
+    const list = [...siteOnlyRows];
+    try {
+      const { added, skipped } = await addSiteOnlyBooks(list.map((r) => coverBook(r)!));
+      const addedKeys = new Set(added.map((b) => bookKey(b.title, b.author)));
+      const done = list.filter((r) => { const c = coverBook(r)!; return addedKeys.has(bookKey(c.title, c.author)); });
+      for (const r of list) {
+        const c = coverBook(r)!;
+        if (addedKeys.has(bookKey(c.title, c.author))) update(r.key, { status: 'site', siteOnly: false, include: false });
+        else update(r.key, { siteInStock: true, siteOnly: false });
+      }
+      const withCover = done.filter((r) => r.keepCover && r.cover && r.coverState !== 'saved');
+      if (withCover.length) { setBusy('שומר כריכות באתר…'); await saveCovers(withCover); }
+      if (hasBatchCat && done.length) { setBusy('שומר קטגוריה באתר…'); await saveBatchCategories(done); }
+      setSiteMsg(`נוספו לאתר ${nf(added.length)} ספרים בלי מחיר.${skipped.length ? ` ${nf(skipped.length)} כבר היו במלאי באתר ולא נוספו שוב.` : ''}`);
+    } catch {
+      setError('ההוספה לאתר לא הצליחה. נסו שוב.');
+    } finally { setBusy(''); }
+  }
+
   async function addAll() {
     const b = bridge.current;
     if (!b?.connected || !ready.length) return;
@@ -299,7 +333,7 @@ export default function SimaniaAddTab() {
   }
 
   function addManual() {
-    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, site: null, include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, coverPhoto: null, keepCover: false, coverState: '' }]);
+    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, site: null, include: true, siteInStock: false, siteOnly: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, coverPhoto: null, keepCover: false, coverState: '' }]);
   }
 
   return (
@@ -370,11 +404,20 @@ export default function SimaniaAddTab() {
               const locked = r.status === 'added' || r.status === 'adding';
               return (
                 <li key={r.key} className={`add-row s-${r.status}${r.include ? '' : ' off'}`}>
-                  <label className="add-include">
-                    <input type="checkbox" checked={r.include} disabled={locked || !r.chosen || r.status === 'owned'}
-                      onChange={(e) => update(r.key, { include: e.target.checked })} />
-                    <span>הוספה לסימניה</span>
-                  </label>
+                  <div className="add-picks">
+                    <label className="add-include">
+                      <input type="checkbox" checked={r.include} disabled={locked || r.status === 'site' || !r.chosen || r.status === 'owned'}
+                        onChange={(e) => update(r.key, { include: e.target.checked })} />
+                      <span>הוספה לסימניה</span>
+                    </label>
+                    {!r.siteInStock && r.status !== 'added' && r.status !== 'site' && (
+                      <label className="add-include">
+                        <input type="checkbox" checked={r.siteOnly} disabled={locked}
+                          onChange={(e) => update(r.key, { siteOnly: e.target.checked })} />
+                        <span>לאתר בלי מחיר</span>
+                      </label>
+                    )}
+                  </div>
                   <div className="add-coverbox">
                     {r.coverUrl
                       ? <button type="button" className="add-cover" disabled={r.coverState === 'saving'}
@@ -433,6 +476,7 @@ export default function SimaniaAddTab() {
                       {r.status === 'nomatch' && <span className="stag stag-יקר">לא נמצא בקטלוג של סימניה</span>}
                       {r.status === 'owned' && <span className="stag stag-מבוקש">כבר במלאי בסימניה</span>}
                       {r.status === 'added' && <span className="stag stag-זול">נוסף לסימניה ✓</span>}
+                      {r.status === 'site' && <span className="stag stag-זול">נוסף לאתר בלי מחיר ✓</span>}
                       {r.status === 'failed' && <span className="stag stag-יקר">{r.error || 'נכשל'}</span>}
                       {c && (c.avg != null || c.min != null) && (
                         <span className="stag">מחיר שוק: {c.min ?? '?'}–{c.max ?? '?'} ₪{c.sellers ? `, ${c.sellers} מוכרים` : ''}</span>
@@ -468,10 +512,15 @@ export default function SimaniaAddTab() {
             <button className="btn" type="button" disabled={!coverRows.length || !!busy} onClick={saveCoversOnly}>
               שמירת כריכות באתר בלבד ({nf(coverRows.length)})
             </button>
+            <button className="btn ghost" type="button" disabled={!siteOnlyRows.length || !!busy} onClick={addSiteOnly}
+              title="הספרים יופיעו באתר כזמינים, עם &quot;לבדיקה במחסן&quot; במקום מחיר. בלי סימניה.">
+              הוספה לאתר בלבד, בלי מחיר ({nf(siteOnlyRows.length)})
+            </button>
             <button className="btn ghost" type="button" disabled={!!busy} onClick={addManual}>+ ספר שלא זוהה</button>
             {missingPrice > 0 && <span className="muted" style={{ fontSize: 13 }}>ל־{missingPrice} ספרים חסר מחיר, והם לא יתווספו עד שיהיה.</span>}
           </div>
 
+          {siteMsg && <p className="msg ok" style={{ margin: 0 }}>{siteMsg}</p>}
           {catMsg && <p className={/נכשלה/.test(catMsg) ? 'msg err' : 'msg ok'} style={{ margin: 0 }}>{catMsg}</p>}
           {done && (
             <p className={done.failed ? 'msg err' : 'msg ok'}>

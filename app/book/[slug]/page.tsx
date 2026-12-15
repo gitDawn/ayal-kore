@@ -32,7 +32,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const min = b.copies[0]?.price;
   const lead = `${b.title}${b.author ? ` מאת ${b.author}` : ''}${b.publisher ? `, ${b.publisher}` : ''}${b.year ? ` ${b.year}` : ''}.`;
   const offer = b.inStock
-    ? ` ספר יד שנייה${condText(b) ? ` במצב ${condText(b)}` : ''}${min != null ? ` החל מ־${formatPrice(min)}` : ''} בחנות ${SITE_NAME} באזור.`
+    ? ` ספר יד שנייה${condText(b) ? ` במצב ${condText(b)}` : ''}${min != null && min > 0 ? ` החל מ־${formatPrice(min)}` : ''} בחנות ${SITE_NAME} באזור.`
     : ` ספר יד שנייה בחנות ${SITE_NAME} באזור, לא במלאי כרגע.`;
   const description = (lead + offer + (desc ? ` ${desc}` : '')).slice(0, 300);
   return {
@@ -78,7 +78,7 @@ export default async function BookPage({ params }: Props) {
         ...(b.cover ? { image: b.cover } : {}),
         ...(desc ? { description: desc } : {}),
         ...(b.cats.length ? { genre: b.cats } : {}),
-        offers: b.copies.map((c) => ({
+        offers: b.copies.filter((c) => c.price > 0).map((c) => ({
           '@type': 'Offer',
           price: c.price,
           priceCurrency: 'ILS',

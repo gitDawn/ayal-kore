@@ -120,6 +120,13 @@ export function toCsv(rows: BookRow[]): string {
   return '﻿' + [COLUMNS.join(','), ...rows.map((r) => r.slice(0, 8).map(esc).join(','))].join('\r\n');
 }
 
+/** Shown in place of a price for a book added without one (its price is checked in the store room). */
+export const NO_PRICE = 'לבדיקה במחסן';
+export const hasPrice = (p: number | null | undefined) => typeof p === 'number' && p > 0;
+/** For sorting by price: books without a price go last. */
+export const priceOrder = (p: number | null | undefined) => (hasPrice(p) ? (p as number) : Number.POSITIVE_INFINITY);
+
 export function formatPrice(p: number): string {
+  if (!hasPrice(p)) return NO_PRICE;
   return Number.isInteger(p) ? `${p} ₪` : `${p.toFixed(2)} ₪`;
 }

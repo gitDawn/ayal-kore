@@ -2,7 +2,7 @@ import 'server-only';
 // The catalog as search engines see it: one entry per book (title + author), with all its copies.
 // Built on the server from the latest inventory snapshot, category edits and covers,
 // and kept in memory until one of them changes.
-import { A, CAT, COND, P, PUB, SUB, T, Y, decodeSnapshot, inStock, type BookRow } from './inventory';
+import { A, CAT, COND, P, PUB, SUB, T, Y, decodeSnapshot, inStock, priceOrder, type BookRow } from './inventory';
 import { fetchCategoryEdits, rowKey } from './categories';
 import { fetchAllCovers } from './coverLinks';
 import { latestVersion, snapshotUrl } from './server-inventory';
@@ -80,7 +80,7 @@ async function build(): Promise<Catalog | null> {
     if (e) { b.cats = e.categories; b.subs = e.subcategories; }
     const available = b.copies.filter((c) => inStock(c.row));
     b.inStock = available.length > 0;
-    b.copies = (b.inStock ? available : b.copies.slice(0, 1)).sort((x, y) => x.price - y.price);
+    b.copies = (b.inStock ? available : b.copies.slice(0, 1)).sort((x, y) => priceOrder(x.price) - priceOrder(y.price));
     byId.set(b.id, b);
     for (const c of b.cats) {
       if (!byCat.has(c)) byCat.set(c, []);

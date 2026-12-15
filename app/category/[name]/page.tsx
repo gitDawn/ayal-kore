@@ -72,7 +72,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
                   <div className="book-bottom">
                     {b.inStock ? (
                       <>
-                        <span className="book-price">{b.copies.length > 1 ? 'מ־' : ''}{formatPrice(b.copies[0].price)}</span>
+                        <span className="book-price">{b.copies.length > 1 && b.copies[0].price > 0 ? 'מ־' : ''}{formatPrice(b.copies[0].price)}</span>
                         {b.copies[0].condition && <span className="badge">{b.copies[0].condition}</span>}
                         <QuickAdd row={b.copies[0].row} title={b.title} />
                       </>

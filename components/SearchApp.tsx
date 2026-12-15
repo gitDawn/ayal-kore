@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import './SearchApp.css';
-import { A, COND, P, PUB, T, Y, decodeSnapshot, formatPrice, inStock, norm, type BookRow } from '@/lib/inventory';
+import { A, COND, P, PUB, T, Y, decodeSnapshot, formatPrice, inStock, norm, priceOrder, type BookRow } from '@/lib/inventory';
 import { readCached, writeCached } from '@/lib/snapshot-cache';
 import { fetchCategoryEdits, fileCategories, rowKey } from '@/lib/categories';
 import { fetchAllCovers } from '@/lib/coverLinks';
@@ -109,7 +109,7 @@ export default function SearchApp({ versionId, url, rowCount }: { versionId: str
     const out = books.filter((b) => {
       if (query.category && !b.cats.includes(query.category)) return false;
       if (query.condition && b.row[COND] !== query.condition) return false;
-      if (max != null && Number.isFinite(max) && b.row[P] > max) return false;
+      if (max != null && Number.isFinite(max) && (b.row[P] > max || !(b.row[P] > 0))) return false;
       if (!tokens.length) return true;
       const hay = query.field === 'title' ? b.t : query.field === 'author' ? b.a : b.t + ' ' + b.a;
       return tokens.every((tok) => hay.includes(tok));
@@ -117,8 +117,8 @@ export default function SearchApp({ versionId, url, rowCount }: { versionId: str
     const cmp: Record<Sort, (x: Indexed, y: Indexed) => number> = {
       title: (x, y) => collator.compare(x.row[T], y.row[T]),
       author: (x, y) => collator.compare(x.row[A] || 'ת', y.row[A] || 'ת') || collator.compare(x.row[T], y.row[T]),
-      'price-asc': (x, y) => x.row[P] - y.row[P],
-      'price-desc': (x, y) => y.row[P] - x.row[P],
+      'price-asc': (x, y) => priceOrder(x.row[P]) - priceOrder(y.row[P]),
+      'price-desc': (x, y) => (y.row[P] || 0) - (x.row[P] || 0),
       'year-desc': (x, y) => (y.row[Y] ?? 0) - (x.row[Y] ?? 0),
     };
     out.sort(cmp[sort]);

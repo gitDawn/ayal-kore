@@ -5,7 +5,7 @@ import { STORE_PHONE_INTL, formatPrice } from '@/lib/inventory';
 import './whatsapp.css';
 
 export function whatsappLink(title: string, author: string, price: number, condition: string, url: string, outOfStock = false) {
-  const details = [formatPrice(price), condition].filter(Boolean).join(', ');
+  const details = [price > 0 ? formatPrice(price) : '', condition].filter(Boolean).join(', ');
   const book = `"${title}"${author ? ` מאת ${author}` : ''}`;
   const text = outOfStock
     ? `שלום, אני מחפש/ת את הספר ${book}. ראיתי באתר שהוא לא במלאי כרגע. אם יגיע עותק, אשמח לשמוע.\n${url}`

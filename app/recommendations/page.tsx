@@ -71,7 +71,7 @@ export default async function RecommendationsPage() {
                             </div>
                           </Link>
                           <div className="book-bottom">
-                            {b!.inStock ? <span className="book-price">{b!.copies.length > 1 ? 'מ־' : ''}{formatPrice(b!.copies[0].price)}</span> : <span className="badge out">לא במלאי</span>}
+                            {b!.inStock ? <span className="book-price">{b!.copies.length > 1 && b!.copies[0].price > 0 ? 'מ־' : ''}{formatPrice(b!.copies[0].price)}</span> : <span className="badge out">לא במלאי</span>}
                             {b!.copies[0].condition && b!.inStock && <span className="badge">{b!.copies[0].condition}</span>}
                             {b!.inStock && <QuickAdd row={b!.copies[0].row} title={b!.title} />}
                           </div>
