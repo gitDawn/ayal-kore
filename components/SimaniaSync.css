@@ -1,5 +1,7 @@
 .sim-setup summary { cursor: pointer; font-weight: 600; font-size: 14px; }
-.sim-setup ol, .sim-steps { margin: 8px 0 0; padding-inline-start: 22px; display: grid; gap: 8px; font-size: 14px; }
+.sim-setup ol, .sim-steps { margin: 8px 0 0; padding-inline-start: 22px; display: grid; gap: 8px; font-size: 14px; grid-template-columns: minmax(0, 1fr); }
+.sim-steps > li { min-width: 0; overflow-wrap: anywhere; }
+.sim-steps input[type=file] { max-width: 100%; }
 .sim-steps .muted { color: var(--muted); font-size: 13px; }
 .bookmarklet { display: inline-block; padding: 6px 14px; border-radius: 999px; background: #5b4636; color: #fff !important; text-decoration: none; font-weight: 600; cursor: grab; }
 .sim-preview details summary { cursor: pointer; font-weight: 600; font-size: 14px; }

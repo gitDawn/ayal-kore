@@ -342,7 +342,7 @@ export default function SimaniaAddTab() {
           </li>
         </ol>
 
-        {busy && <p className="status" style={{ textAlign: 'start' }}>{busy}</p>}
+        {busy && <p className="status busy" role="status"><span className="spinner" aria-hidden="true" /><span>{busy}</span></p>}
         {error && <p className="msg err">{error}</p>}
         {logFailed > 0 && <p className="msg err">{logFailed} כריכות נשמרו באתר, אבל לא נרשמו במעקב שלמטה.</p>}
       </section>

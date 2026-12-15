@@ -40,7 +40,7 @@ interface Row {
 
 interface Stats { total: number; lastImport: string | null; byTag: Record<string, number>; ages: { label: string; n: number }[]; }
 
-// Update-date periods: each copy is counted once, in the most recent period it falls in.
+// Update-date periods, cumulative: a copy updated yesterday counts in every period. The last row is the rest.
 const PERIODS: [string, number][] = [
   ['ביום האחרון', 1], ['בשבוע האחרון', 7], ['בחודש האחרון', 30], ['בחצי השנה האחרונה', 182], ['בשנה האחרונה', 365],
 ];
@@ -58,7 +58,7 @@ async function loadStats(): Promise<Stats> {
   const total = all.count ?? 0;
   const tagCounts = rest.slice(0, TAGS.length).map((r) => r.count ?? 0);
   const upTo = rest.slice(TAGS.length).map((r) => r.count ?? 0); // cumulative: updated within each period
-  const ages = PERIODS.map(([label], i) => ({ label, n: upTo[i] - (i ? upTo[i - 1] : 0) }));
+  const ages = PERIODS.map(([label], i) => ({ label, n: upTo[i] })); // cumulative: each period includes the shorter ones
   ages.push({ label: 'לפני יותר משנה', n: total - (upTo[upTo.length - 1] ?? 0) });
   return {
     total,
@@ -161,7 +161,7 @@ export default function SimaniaTab() {
                 </li>
               ))}
             </ul>
-            <p className="sub" style={{ margin: 0 }}>כל עותק נספר פעם אחת, בתקופה הקצרה ביותר שבה הוא עודכן.</p>
+            <p className="sub" style={{ margin: 0 }}>המספרים מצטברים: כל שורה כוללת את העותקים שעודכנו בתקופה הזו, גם אם עודכנו בתקופה קצרה יותר. השורה האחרונה היא העותקים שלא עודכנו בשנה האחרונה.</p>
           </>
         )}
       </section>
