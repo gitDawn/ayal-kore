@@ -94,12 +94,13 @@ export async function planSimania({ items, fetchedAt, since, pages, totalPages }
   }
   // Only a read of the whole list shows which books were taken off Simania. Those that are still
   // in stock on the site are marked out of stock (kept on the site for reference, like sold books).
+  // Books added to the site only, without a price ("לבדיקה במחסן"), were never on Simania: they stay.
   const full = items.length > 0 && (since === 'all' || (since === null && !!pages && !!totalPages && pages >= totalPages));
   const removed: BookRow[] = [];
   if (full) {
     for (const list of free.values()) {
       for (const idx of list) {
-        if (!inStock(rows[idx])) continue;
+        if (!inStock(rows[idx]) || !(rows[idx][P] > 0)) continue;
         removed.push(rows[idx]);
         const next = rows[idx].slice(0, 8) as BookRow;
         next[OUT] = 1;
