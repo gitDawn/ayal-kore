@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import './SearchApp.css';
 import { A, COND, P, PUB, T, Y, decodeSnapshot, formatPrice, inStock, norm, type BookRow } from '@/lib/inventory';
@@ -10,7 +10,7 @@ import { readCached, writeCached } from '@/lib/snapshot-cache';
 import { fetchCategoryEdits, fileCategories, rowKey } from '@/lib/categories';
 import { fetchAllCovers } from '@/lib/coverLinks';
 import CoverImg from '@/components/CoverImg';
-import BookDialog from '@/components/BookDialog';
+import { bookPath } from '@/lib/bookUrl';
 import ReadingList, { ListToggle } from '@/components/ReadingList';
 import { itemId, toggleItem, useReadingList } from '@/lib/readingList';
 import { logSearch } from '@/lib/searchLog';
@@ -34,6 +34,8 @@ function condClass(c: string) {
 interface Query { text: string; field: Field; category: string; condition: string; maxPrice: string; }
 const EMPTY: Query = { text: '', field: 'all', category: '', condition: '', maxPrice: '' };
 
+const RETURN_KEY = 'haayal-search-return';
+
 export default function SearchApp({ versionId, url, rowCount }: { versionId: string; url: string; rowCount: number }) {
   const router = useRouter();
   const [books, setBooks] = useState<Indexed[] | null>(null);
@@ -46,7 +48,6 @@ export default function SearchApp({ versionId, url, rowCount }: { versionId: str
   const [showCats, setShowCats] = useState(false); // the category list opens from the "קטגוריות" button
   const [sort, setSort] = useState<Sort>('title');
   const [shown, setShown] = useState(PAGE);
-  const [open, setOpen] = useState<Indexed | null>(null); // book shown in the details window
   const list = useReadingList();
   const inList = useMemo(() => new Set(list.map((i) => i.id)), [list]);
   const resultsRef = useRef<HTMLDivElement>(null);
@@ -175,7 +176,31 @@ export default function SearchApp({ versionId, url, rowCount }: { versionId: str
     requestAnimationFrame(() => browseRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
-  const closeDialog = useCallback(() => setOpen(null), []);
+  // Going to a book's page and coming back restores the search, the number of books shown and the scroll position.
+  function rememberSearch() {
+    try {
+      sessionStorage.setItem(RETURN_KEY, JSON.stringify({ query, draft, sort, shown, showFilters, y: window.scrollY, at: Date.now() }));
+    } catch { /* private mode: nothing to restore */ }
+  }
+  const restoreY = useRef<number | null>(null);
+  useEffect(() => {
+    let saved: { query: Query | null; draft: Query; sort: Sort; shown: number; showFilters: boolean; y: number; at: number } | null = null;
+    try {
+      const raw = sessionStorage.getItem(RETURN_KEY);
+      sessionStorage.removeItem(RETURN_KEY);
+      saved = raw ? JSON.parse(raw) : null;
+    } catch { saved = null; }
+    if (!saved?.query || Date.now() - saved.at > 60 * 60 * 1000) return;
+    window.history.replaceState({ ...(window.history.state ?? {}), haayalSearch: true }, '');
+    setDraft(saved.draft); setQuery(saved.query); setSort(saved.sort); setShown(saved.shown); setShowFilters(saved.showFilters);
+    restoreY.current = saved.y;
+  }, []);
+  useEffect(() => {
+    if (restoreY.current == null || !results) return;
+    const y = restoreY.current;
+    restoreY.current = null;
+    requestAnimationFrame(() => window.scrollTo(0, y));
+  }, [results]);
 
   const canSearch = Boolean(draft.text.trim() || draft.category || draft.condition || draft.maxPrice);
 
@@ -304,7 +329,7 @@ export default function SearchApp({ versionId, url, rowCount }: { versionId: str
                       <CoverImg src={b.cover} alt={`כריכת ${r[T]}`} />
                     </div>
                     <div className="book-info">
-                      <h3 className="book-title"><button type="button" className="card-open" onClick={() => setOpen(b)}>{r[T]}</button></h3>
+                      <h3 className="book-title"><Link className="card-open" href={bookPath(r)} onClick={rememberSearch}>{r[T]}</Link></h3>
                       {r[A] && <div className="book-author">{r[A]}</div>}
                       {(r[PUB] || r[Y]) && <div className="book-meta">{[r[PUB], r[Y]].filter(Boolean).join(', ')}</div>}
                       {b.cats.length > 0 && (
@@ -333,7 +358,6 @@ export default function SearchApp({ versionId, url, rowCount }: { versionId: str
           )}
         </div>
       )}
-      {open && <BookDialog row={open.row} cover={open.cover} cats={open.cats} subs={open.subs} onClose={closeDialog} />}
       <ReadingList />
     </div>
   );
