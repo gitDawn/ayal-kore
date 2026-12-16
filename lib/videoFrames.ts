@@ -373,7 +373,8 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
   await Promise.all([worker(), worker()]);
   const ok = results.filter(Boolean);
   if (!ok.length) throw failure ?? new Error('הזיהוי לא הצליח.');
-  // The same book seen in two pictures is listed once, with the larger count of copies.
+  // The same book seen in several pictures is listed once, and every sighting counts as a copy:
+  // the copies seen in each picture are added up (5 sightings = 5 copies to add).
   const key = (t: string) => t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
   const seen = new Map<string, ScanBook>();
   for (const r of ok) for (const b of r.books) {
@@ -381,7 +382,7 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
     const had = seen.get(k);
     if (!had) seen.set(k, { ...b });
     else {
-      had.copies = Math.max(had.copies || 1, b.copies || 1);
+      had.copies = (had.copies || 1) + (b.copies || 1);
       if (!had.author && b.author) had.author = b.author;
       if (!had.matches?.length && b.matches?.length) had.matches = b.matches;
       if (b.cover && (!had.cover || (b.coverArea ?? 0) > (had.coverArea ?? 0))) { had.cover = b.cover; had.coverHq = b.coverHq; had.coverArea = b.coverArea; had.coverOdd = b.coverOdd; had.coverSource = b.coverSource; had.coverCorners = b.coverCorners; had.coverSourceSize = b.coverSourceSize; had.coverCut = b.coverCut; had.coverPhoto = b.coverPhoto; }

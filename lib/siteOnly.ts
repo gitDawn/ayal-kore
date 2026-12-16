@@ -7,9 +7,10 @@ import { countInStock } from './stock';
 import { rowKey } from './categories';
 import { refreshCatalog } from '@/app/actions';
 
-export interface SiteOnlyBook { title: string; author: string; category?: string; subcategory?: string }
+export interface SiteOnlyBook { title: string; author: string; category?: string; subcategory?: string; copies?: number }
 
-/** Adds the books as in stock on the site, one copy each, skipping books already in stock there.
+/** Adds the books as in stock on the site, `copies` copies each (one when not given; the times the book
+ *  was seen in the photos), skipping books already in stock there.
  *  Returns the books that were added and the ones skipped. */
 export async function addSiteOnlyBooks(list: SiteOnlyBook[]): Promise<{ added: SiteOnlyBook[]; skipped: SiteOnlyBook[] }> {
   const sb = supabase();
@@ -31,7 +32,8 @@ export async function addSiteOnlyBooks(list: SiteOnlyBook[]): Promise<{ added: S
     const k = rowKey(row);
     if (inStockKeys.has(k)) { skipped.push(b); continue; }
     inStockKeys.add(k);
-    fresh.push(row);
+    const n = Math.max(1, Math.min(50, Math.round(b.copies || 1)));
+    for (let i = 0; i < n; i++) fresh.push([...row] as BookRow);
     added.push(b);
   }
   if (!fresh.length) return { added, skipped };
@@ -43,7 +45,7 @@ export async function addSiteOnlyBooks(list: SiteOnlyBook[]): Promise<{ added: S
   if (up.error) throw up.error;
   const ins = await sb.from('inventory_versions').insert({
     file_path: path, row_count: countInStock(snap.rows), source_file_name: 'site-only',
-    note: `נוספו לאתר בלבד, בלי מחיר: ${fresh.length} ספרים`,
+    note: `נוספו לאתר בלבד, בלי מחיר: ${added.length} ספרים, ${fresh.length} עותקים`,
   });
   if (ins.error) { await sb.storage.from(BUCKET).remove([path]); throw ins.error; }
   await refreshCatalog().catch(() => {});

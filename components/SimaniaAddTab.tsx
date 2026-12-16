@@ -281,11 +281,12 @@ export default function SimaniaAddTab() {
     if (!siteOnlyRows.length) return;
     const covers = siteOnlyRows.filter((r) => r.keepCover && r.cover && r.coverState !== 'saved').length;
     const catText = hasBatchCat ? ` קטגוריה באתר: ${[cleanList(batchCats).join(', '), cleanList(batchSubs).join(', ')].filter(Boolean).join(' › ')}.` : '';
-    if (!window.confirm(`להוסיף לאתר ${siteOnlyRows.length} ספרים בלי מחיר? באתר יופיע "לבדיקה במחסן" במקום מחיר. הם לא יתווספו לסימניה.${covers ? ` ${covers} כריכות מהצילום יישמרו.` : ''}${catText}`)) return;
+    const copies = siteOnlyRows.reduce((n, r) => n + Math.max(1, r.copies || 1), 0);
+    if (!window.confirm(`להוסיף לאתר ${siteOnlyRows.length} ספרים (${copies} עותקים) בלי מחיר? באתר יופיע "לבדיקה במחסן" במקום מחיר. הם לא יתווספו לסימניה.${covers ? ` ${covers} כריכות מהצילום יישמרו.` : ''}${catText}`)) return;
     setError(''); setSiteMsg(''); setCatMsg(''); setBusy('מוסיף ספרים לאתר…');
     const list = [...siteOnlyRows];
     try {
-      const { added, skipped } = await addSiteOnlyBooks(list.map((r) => coverBook(r)!));
+      const { added, skipped } = await addSiteOnlyBooks(list.map((r) => ({ ...coverBook(r)!, copies: Math.max(1, r.copies || 1) })));
       const addedKeys = new Set(added.map((b) => bookKey(b.title, b.author)));
       const done = list.filter((r) => { const c = coverBook(r)!; return addedKeys.has(bookKey(c.title, c.author)); });
       for (const r of list) {
@@ -296,7 +297,8 @@ export default function SimaniaAddTab() {
       const withCover = done.filter((r) => r.keepCover && r.cover && r.coverState !== 'saved');
       if (withCover.length) { setBusy('שומר כריכות באתר…'); await saveCovers(withCover); }
       if (hasBatchCat && done.length) { setBusy('שומר קטגוריה באתר…'); await saveBatchCategories(done); }
-      setSiteMsg(`נוספו לאתר ${nf(added.length)} ספרים בלי מחיר.${skipped.length ? ` ${nf(skipped.length)} כבר היו במלאי באתר ולא נוספו שוב.` : ''}`);
+      const addedCopies = added.reduce((n, b) => n + Math.max(1, b.copies || 1), 0);
+      setSiteMsg(`נוספו לאתר ${nf(added.length)} ספרים בלי מחיר (${nf(addedCopies)} עותקים).${skipped.length ? ` ${nf(skipped.length)} כבר היו במלאי באתר ולא נוספו שוב.` : ''}`);
     } catch {
       setError('ההוספה לאתר לא הצליחה. נסו שוב.');
     } finally { setBusy(''); }
@@ -470,7 +472,11 @@ export default function SimaniaAddTab() {
                       </select>
                     )}
                     <div className="add-tags">
-                      {r.copies > 1 && <span className="stag">נראו {r.copies} עותקים</span>}
+                      <label className="stag add-copies">
+                        עותקים
+                        <input type="number" min={1} max={50} inputMode="numeric" value={r.copies} disabled={locked}
+                          onChange={(e) => update(r.key, { copies: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })} aria-label="מספר עותקים" />
+                      </label>
                       {r.inSite && <span className="stag">כבר באתר: {r.inSite}</span>}
                       {r.status === 'searching' && <span className="stag">מחפש בסימניה…</span>}
                       {r.status === 'nomatch' && <span className="stag stag-יקר">לא נמצא בקטלוג של סימניה</span>}

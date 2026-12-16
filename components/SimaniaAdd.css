@@ -47,3 +47,5 @@
   .cover-log li { grid-template-columns: 1fr auto; }
   .cover-log-date { grid-column: 1 / -1; }
 }
+.add-copies { display: inline-flex; align-items: center; gap: 4px; }
+.add-copies input { width: 3.5em; padding: 1px 4px; font: inherit; }
