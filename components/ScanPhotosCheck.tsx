@@ -1,19 +1,36 @@
 'use client';
 
 // Staff check of the cover scan: each photo with a numbered box on every cover the recognition found,
-// the book read in each box, and the raw result (to copy), before the photos are merged into one list.
-import type { Media } from '@/components/MediaViewer';
-import type { ScanPhoto } from '@/lib/videoFrames';
+// the book read in each box and its match on the site, before the photos are merged into one list.
+// It shows the last photo scan of the add tab (sent by scanImages as a window event).
+import { useEffect, useState } from 'react';
+import { SCAN_PHOTOS_EVENT, type ScanPhoto } from '@/lib/videoFrames';
 
-export default function ScanPhotosCheck({ photos, media }: { photos: ScanPhoto[]; media: Media[] }) {
+export default function ScanPhotosCheck() {
+  const [photos, setPhotos] = useState<ScanPhoto[]>([]);
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let made: string[] = [];
+    const on = (e: Event) => {
+      const { photos, files } = (e as CustomEvent<{ photos: ScanPhoto[]; files: File[] }>).detail;
+      made.forEach((u) => URL.revokeObjectURL(u));
+      const map: Record<string, string> = {};
+      for (const f of files) map[f.name] = URL.createObjectURL(f);
+      made = Object.values(map);
+      setUrls(map);
+      setPhotos(photos);
+    };
+    window.addEventListener(SCAN_PHOTOS_EVENT, on);
+    return () => { window.removeEventListener(SCAN_PHOTOS_EVENT, on); made.forEach((u) => URL.revokeObjectURL(u)); };
+  }, []);
   if (!photos.length) return null;
   return (
     <section className="panel stack">
       <details>
         <summary><strong>איפה זוהה כל ספר בכל תמונה (לבדיקה)</strong></summary>
-        <p className="sub">כך הזיהוי ראה כל תמונה, לפני שהתמונות אוחדו לרשימה אחת. ספר בלי מלבן זוהה רק מהשדרה.</p>
+        <p className="sub">כך הזיהוי ראה כל תמונה בסריקה האחרונה, לפני שהתמונות אוחדו לרשימה אחת. ירוק: נמצא באתר במלאי. אדום: חדש או לא במלאי. ספר בלי מלבן זוהה בלי מיקום כריכה.</p>
         {photos.map((p, i) => {
-          const url = media.find((m) => m.name === p.name)?.url;
+          const url = urls[p.name];
           const k = Math.max(p.width, p.height);
           return (
             <div key={i} className="stack" style={{ marginBottom: 24 }}>
@@ -46,7 +63,7 @@ export default function ScanPhotosCheck({ photos, media }: { photos: ScanPhoto[]
         })}
         <label className="stack">
           <span className="muted">התוצאה הגולמית, להעתקה:</span>
-          <textarea readOnly rows={6} dir="ltr" value={JSON.stringify(photos)} onFocus={(e) => e.currentTarget.select()} />
+          <textarea readOnly rows={6} dir="ltr" value={JSON.stringify(photos)} onFocus={(e: { currentTarget: HTMLTextAreaElement }) => e.currentTarget.select()} />
         </label>
       </details>
     </section>

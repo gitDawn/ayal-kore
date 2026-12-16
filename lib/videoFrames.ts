@@ -326,6 +326,8 @@ export interface ScanPhoto {
   name: string; width: number; height: number;
   books: { title: string; author: string; copies: number; box: number[] | null; match: { title: string; author: string; score: number; inStock: boolean } | null }[];
 }
+/** Sent on window after a photo scan, with { photos: ScanPhoto[], files: File[] }. */
+export const SCAN_PHOTOS_EVENT = 'cover-scan-photos';
 export interface ScanResult { model: string; frames: number; audio: boolean; books: ScanBook[]; photos?: ScanPhoto[]; }
 
 /** Which instructions the recognition uses: 'video' for recommendation videos, 'shelf' for books to add to stock. */
@@ -431,7 +433,10 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
   await Promise.all([worker(), worker()]);
   const ok = results.filter(Boolean);
   if (!ok.length) throw failure ?? new Error('הזיהוי לא הצליח.');
-  return { model: ok[0].model, frames: ok.reduce((a, r) => a + r.frames, 0), audio: false, books: mergeScanBooks(ok.flatMap((r) => r.books)), photos: ok.flatMap((r) => r.photos ?? []) };
+  const photos = ok.flatMap((r) => r.photos ?? []);
+  // The staff check panel (ScanPhotosCheck) shows where each book was boxed in each photo.
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(SCAN_PHOTOS_EVENT, { detail: { photos, files } }));
+  return { model: ok[0].model, frames: ok.reduce((a, r) => a + r.frames, 0), audio: false, books: mergeScanBooks(ok.flatMap((r) => r.books)), photos };
 }
 
 async function sendScan(form: FormData, onProgress: (text: string) => void): Promise<ScanResult> {

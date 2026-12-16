@@ -13,6 +13,7 @@ import SearchStats from '@/components/SearchStats';
 import RecommendationsAdmin from '@/components/RecommendationsAdmin';
 import BackupTab from '@/components/BackupTab';
 import SimaniaAddTab from '@/components/SimaniaAddTab';
+import ScanPhotosCheck from '@/components/ScanPhotosCheck';
 import MissingCovers from '@/components/MissingCovers';
 import HomeBooksAdmin from '@/components/HomeBooksAdmin';
 import ReplyDraft from '@/components/ReplyDraft';
@@ -79,7 +80,7 @@ export default function StaffTabs({ section, uploader }: { section: Section; upl
       </div>
       {section === 'upload' ? uploader
         : section === 'simania' ? <><SimaniaSync /><SimaniaTab /></>
-        : section === 'simania-add' ? <SimaniaAddTab />
+        : section === 'simania-add' ? <><SimaniaAddTab /><ScanPhotosCheck /></>
         : section === 'missing' ? <MissingCovers />
         : section === 'searches' ? <SearchStats />
         : section === 'home-books' ? <HomeBooksAdmin />
