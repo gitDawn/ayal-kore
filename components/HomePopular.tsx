@@ -21,7 +21,7 @@ export default async function HomePopular() {
   return (
     <section className="section home-pop" aria-labelledby="home-pop-title">
       <div className="home-recs-head">
-        <h2 id="home-pop-title">מומלצים בחנות</h2>
+        <h2 id="home-pop-title">ספרים מומלצים</h2>
       </div>
       <ul className="home-pop-grid">
         {books.map((b) => (
