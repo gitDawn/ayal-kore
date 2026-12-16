@@ -313,28 +313,50 @@ async function askShelf(key: string, parts: unknown[], schema: unknown, trace: s
 
 const words = (s: string) => norm(s).split(' ').filter((w) => w.length > 1);
 
-/** Books in the catalog whose title matches the found title best (Dice score on words, author as a bonus). */
+/** Two name words are the same allowing one letter of spelling difference ("לקסנס" / "לכסנס"). */
+function nearWord(a: string, b: string) {
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+/** True when the two authors share a name word; null when either author is missing. */
+function sameAuthor(x?: string, y?: string): boolean | null {
+  const a = words(x || ''), b = words(y || '');
+  if (!a.length || !b.length) return null;
+  return a.some((w) => b.some((v) => nearWord(w, v)));
+}
+
+/** Books in the catalog whose title matches the found title best (Dice score on words, one letter of spelling allowed).
+ *  Same author adds a little. Another author, or a catalog title with a word the found title lacks
+ *  ("שוב עומדים בטור" for "עומדים בטור"), means another book: it stays a weak candidate, below the
+ *  0.75 that the add tab reads as "already on the site". */
 function match(c: Catalog, title: string, author?: string) {
   const tw = words(title);
   if (!tw.length) return [];
-  const aw = words(author || '');
-  const out: { b: Book; score: number }[] = [];
-  const dice = (bw: Set<string>) => {
+  const mainOf = (t: string) => t.split(/\s[:\-–]\s|:/)[0];
+  const tm = words(mainOf(title));
+  const has = (w: string, list: string[]) => list.some((v) => nearWord(w, v));
+  const dice = (xw: string[], bw: string[]) => {
     let hits = 0;
-    for (const w of tw) if (bw.has(w)) hits++;
-    return hits ? (2 * hits) / (tw.length + bw.size) : 0;
+    for (const w of xw) if (has(w, bw)) hits++;
+    return hits ? (2 * hits) / (xw.length + bw.length) : 0;
   };
+  const out: { b: Book; score: number }[] = [];
   for (const b of c.books) {
-    const bw = new Set(words(b.title));
-    if (!bw.size) continue;
-    // Also compare with the main title alone, before a subtitle ("החופש לבחור : עיקרי הכלכלה החופשית").
-    const main = b.title.split(/\s[:\-–]\s|:/)[0];
-    let score = Math.max(dice(bw), main !== b.title ? dice(new Set(words(main))) : 0);
+    const bw = words(b.title);
+    if (!bw.length) continue;
+    // Also compare main titles alone, before a subtitle ("החופש לבחור : עיקרי הכלכלה החופשית").
+    const bm = words(mainOf(b.title));
+    let score = Math.max(dice(tw, bw), dice(tm, bw), dice(tw, bm), dice(tm, bm));
     if (!score) continue;
-    if (aw.length) {
-      const ba = new Set(words(b.author));
-      if (aw.some((w) => ba.has(w))) score += 0.15;
-    }
+    const extra = bm.some((w) => !/^\d+$/.test(w) && !has(w, tw));
+    const same = sameAuthor(author, b.author);
+    if (same === true) score += 0.15;
+    if (same === false || extra) score = Math.min(score, 0.6);
     if (score >= 0.5) out.push({ b, score: Math.min(1, score) });
   }
   out.sort((x, y) => y.score - x.score || Number(y.b.inStock) - Number(x.b.inStock));
