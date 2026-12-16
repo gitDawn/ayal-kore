@@ -4,7 +4,6 @@
 .hb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .hb-list li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: #fff; }
 .hb-list li.off { opacity: .6; }
-.hb-list.auto li { background: var(--row-alt); }
 .hb-num { flex: none; min-width: 22px; font-weight: 700; color: var(--muted); text-align: center; }
 .hb-book { flex: 1 1 220px; display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 14px; }
 .hb-book img, .hb-nocover { flex: none; width: 34px; height: 50px; object-fit: cover; border-radius: 3px; background: #eee; }
@@ -13,4 +12,7 @@
 .hb-book small { color: var(--muted); }
 .hb-tag { margin-inline-start: 6px; font-size: 12px; color: var(--danger); }
 .hb-tag.soft { color: var(--muted); }
-.hb-x { color: var(--danger); font-weight: 700; }
+.hb-acts { display: flex; gap: 6px; flex: none; margin-inline-start: auto; }
+.hb-ico { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 20px; line-height: 1; cursor: pointer; }
+.hb-ico:disabled { opacity: .3; cursor: default; }
+.hb-ico:not(:disabled):hover { background: var(--row-alt); }

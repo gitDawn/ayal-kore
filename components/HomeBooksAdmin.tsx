@@ -2,7 +2,8 @@
 
 // Staff tab: arrange the books grid at the top of the home page.
 // Chosen books show first, in the order set here; popular books can fill the rest.
-// Removing a book from the grid also keeps it out of the automatic fill, until it is returned.
+// Staff see one list, as the home page shows it; arrows fix the whole list as chosen.
+// Removing a book also keeps it out of the automatic fill, until the removal is undone.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatPrice } from '@/lib/inventory';
 import { findBooks, type BookHit } from '@/lib/recommendations';
@@ -44,19 +45,23 @@ export default function HomeBooksAdmin() {
   const total = shownChosen.length + auto.length;
 
   const change = (f: (s: State) => State) => { setMsg(null); setSt((s) => (s ? f(s) : s)); };
-  const pin = (b: BookHit) => change((s) => s.pinned.some((x) => x.id === b.id) || s.pinned.length >= MAX_PINNED ? s
-    : { ...s, pinned: [...s.pinned, b], hidden: s.hidden.filter((x) => x.id !== b.id) });
-  const removeFromHome = (b: BookHit) => change((s) => ({
-    ...s, pinned: s.pinned.filter((x) => x.id !== b.id), hidden: s.hidden.some((x) => x.id === b.id) ? s.hidden : [...s.hidden, b],
-  }));
-  const unhide = (b: BookHit) => change((s) => ({ ...s, hidden: s.hidden.filter((x) => x.id !== b.id) }));
+  // One list, as the home page shows it: chosen books first, then the automatic fill.
+  const rows = [...st.pinned, ...auto];
+  // Any arrow fixes the whole visible list as chosen, so what staff see is what stays.
   const move = (i: number, to: number) => change((s) => {
-    if (to < 0 || to >= s.pinned.length) return s;
-    const next = [...s.pinned];
+    if (to < 0 || to >= rows.length) return s;
+    const next = [...rows];
     const [b] = next.splice(i, 1);
     next.splice(to, 0, b);
-    return { ...s, pinned: next };
+    return { ...s, pinned: next.slice(0, Math.max(MAX_PINNED, s.pinned.length)) };
   });
+  const remove = (b: BookHit) => change((s) => ({
+    ...s, pinned: s.pinned.filter((x) => x.id !== b.id), hidden: s.hidden.some((x) => x.id === b.id) ? s.hidden : [...s.hidden, b],
+  }));
+  // A new book goes to the top of the list, where it is easy to see and move down.
+  const add = (b: BookHit) => change((s) => s.pinned.some((x) => x.id === b.id) || s.pinned.length >= MAX_PINNED ? s
+    : { ...s, pinned: [b, ...s.pinned], hidden: s.hidden.filter((x) => x.id !== b.id) });
+  const restore = (b: BookHit) => change((s) => ({ ...s, hidden: s.hidden.filter((x) => x.id !== b.id) }));
 
   async function save() {
     if (!st) return;
@@ -82,13 +87,13 @@ export default function HomeBooksAdmin() {
     </span>
   );
 
+  let shownNo = 0;
   return (
     <>
       <section className="panel">
         <h2>הספרים בדף הבית</h2>
         <p className="sub">
-          הספרים שבחרתם מוצגים ראשונים, בסדר שקבעתם כאן. אחריהם האתר יכול להשלים עד {data.show} ספרים מהפופולריים בסימניה (במלאי ועם כריכה).
-          ספר שמוחקים מהרשימה לא יופיע בדף הבית גם בהשלמה, עד שמחזירים אותו. השינויים נכנסים לאתר רק אחרי שמירה.
+          זו הרשימה שמוצגת בראש דף הבית, לפי הסדר. 🔺 ו־🔻 מזיזים ספר, ✖️ מסיר אותו מהרשימה. השינויים נכנסים לאתר רק אחרי שמירה.
         </p>
         <div className="hb-save">
           <button className="btn dark" type="button" disabled={!dirty || busy} onClick={save}>{busy ? 'שומר…' : 'שמירה'}</button>
@@ -100,62 +105,41 @@ export default function HomeBooksAdmin() {
       </section>
 
       <section className="panel stack" style={{ gap: 10 }}>
-        <h2>ספרים שבחרתם ({st.pinned.length})</h2>
-        <AddBooks chosen={new Set(st.pinned.map((b) => b.id))} full={st.pinned.length >= MAX_PINNED} onAdd={pin} />
-        {st.pinned.length === 0
-          ? <p className="sub" style={{ margin: 0 }}>עדיין לא נבחרו ספרים, ולכן דף הבית מציג רק את הפופולריים. חפשו למעלה והוסיפו, או הוסיפו מתוך ההשלמה האוטומטית.</p>
+        <AddBooks chosen={new Set(st.pinned.map((b) => b.id))} full={st.pinned.length >= MAX_PINNED} onAdd={add} />
+        <h2>הרשימה בדף הבית ({total})</h2>
+        {rows.length === 0
+          ? <p className="sub" style={{ margin: 0 }}>הרשימה ריקה. הוסיפו ספרים בחיפוש למעלה.</p>
           : (
             <ol className="hb-list">
-              {st.pinned.map((b, i) => (
+              {rows.map((b, i) => (
                 <li key={b.id} className={b.inStock ? '' : 'off'}>
-                  <span className="hb-num">{i + 1}</span>
+                  <span className="hb-num">{b.inStock ? ++shownNo : ''}</span>
                   {bookLine(b)}
-                  <span className="rec-admin-actions">
-                    <button className="btn ghost" type="button" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`העלאת ${b.title} בדירוג`} title="להעלות בדירוג">↑</button>
-                    <button className="btn ghost" type="button" disabled={i === st.pinned.length - 1} onClick={() => move(i, i + 1)} aria-label={`הורדת ${b.title} בדירוג`} title="להוריד בדירוג">↓</button>
-                    <button className="btn ghost hb-x" type="button" onClick={() => removeFromHome(b)} aria-label={`מחיקת ${b.title} מהרשימה`} title="מחיקה מהרשימה">✕</button>
+                  <span className="hb-acts">
+                    <button className="hb-ico" type="button" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`העלאת ${b.title} ברשימה`} title="להעלות ברשימה">🔺</button>
+                    <button className="hb-ico" type="button" disabled={i === rows.length - 1} onClick={() => move(i, i + 1)} aria-label={`הורדת ${b.title} ברשימה`} title="להוריד ברשימה">🔻</button>
+                    <button className="hb-ico" type="button" onClick={() => remove(b)} aria-label={`הסרת ${b.title} מהרשימה`} title="להסיר מהרשימה">✖️</button>
                   </span>
                 </li>
               ))}
             </ol>
           )}
-      </section>
-
-      <section className="panel stack" style={{ gap: 10 }}>
-        <h2>השלמה אוטומטית</h2>
         <label className="rec-check">
           <input type="checkbox" checked={st.fill} onChange={(e) => change((s) => ({ ...s, fill: e.target.checked }))} />
-          להשלים את דף הבית עד {data.show} ספרים מהפופולריים בסימניה
+          כשיש פחות מ־{data.show} ספרים, להשלים אוטומטית מהפופולריים בסימניה
         </label>
-        {!st.fill ? <p className="sub" style={{ margin: 0 }}>בלי השלמה, דף הבית מציג רק את הספרים שבחרתם.</p>
-          : auto.length === 0 ? <p className="sub" style={{ margin: 0 }}>אין מקום להשלמה: כבר בחרתם {data.show} ספרים או יותר.</p>
-          : (
-            <ol className="hb-list auto" start={shownChosen.length + 1}>
-              {auto.map((b, i) => (
-                <li key={b.id}>
-                  <span className="hb-num">{shownChosen.length + i + 1}</span>
-                  {bookLine(b)}
-                  <span className="rec-admin-actions">
-                    <button className="btn ghost" type="button" disabled={st.pinned.length >= MAX_PINNED} onClick={() => pin(b)}>הוספה לבחירה</button>
-                    <button className="btn ghost hb-x" type="button" onClick={() => removeFromHome(b)} aria-label={`מחיקת ${b.title} מהרשימה`} title="מחיקה מהרשימה">✕</button>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
-        <p className="sub" style={{ margin: 0 }}>בדף הבית יוצגו {total} ספרים.</p>
       </section>
 
       {st.hidden.length > 0 && (
         <section className="panel stack" style={{ gap: 10 }}>
-          <h2>ספרים שנמחקו מהרשימה ({st.hidden.length})</h2>
+          <h2>ספרים שהוסרו מהרשימה ({st.hidden.length})</h2>
+          <p className="sub" style={{ margin: 0 }}>ספרים אלה לא יופיעו בדף הבית, גם לא בהשלמה האוטומטית.</p>
           <ul className="hb-list">
             {st.hidden.map((b) => (
               <li key={b.id}>
                 {bookLine(b)}
-                <span className="rec-admin-actions">
-                  <button className="btn ghost" type="button" onClick={() => unhide(b)}>החזרה להשלמה</button>
-                  <button className="btn ghost" type="button" disabled={st.pinned.length >= MAX_PINNED} onClick={() => pin(b)}>הוספה לבחירה</button>
+                <span className="hb-acts">
+                  <button className="btn ghost" type="button" onClick={() => restore(b)}>ביטול ההסרה</button>
                 </span>
               </li>
             ))}
@@ -189,13 +173,13 @@ function AddBooks({ chosen, full, onAdd }: { chosen: Set<string>; full: boolean;
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש ספר במלאי לפי שם או מחבר" aria-label="חיפוש ספר במלאי" />
         <button className="btn" type="submit" disabled={searching || !q.trim()}>{searching ? '…' : 'חיפוש'}</button>
       </form>
-      {full && <p className="msg info">אפשר לבחור עד {MAX_PINNED} ספרים.</p>}
+      {full && <p className="msg info">אפשר עד {MAX_PINNED} ספרים ברשימה.</p>}
       {hits && (hits.length === 0 ? <p className="msg info">לא נמצאו ספרים במלאי.</p> : (
         <ul className="rec-pick">
           {hits.map((b) => (
             <li key={b.id}>
               <span><b>{b.title}</b>{b.author ? `, ${b.author}` : ''} · {formatPrice(b.price)}{b.condition ? ` · ${b.condition}` : ''}{!b.cover ? ' · בלי כריכה' : ''}</span>
-              <button className="btn ghost" type="button" disabled={chosen.has(b.id) || full} onClick={() => onAdd(b)}>{chosen.has(b.id) ? 'נבחר ✓' : 'הוספה'}</button>
+              <button className="btn ghost" type="button" disabled={chosen.has(b.id) || full} onClick={() => onAdd(b)}>{chosen.has(b.id) ? 'ברשימה ✓' : 'הוספה'}</button>
             </li>
           ))}
         </ul>
