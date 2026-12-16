@@ -321,7 +321,12 @@ async function addCovers(books: ScanBook[], sources: { img: ImageBitmap; rect: R
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
 }
-export interface ScanResult { model: string; frames: number; audio: boolean; books: ScanBook[]; }
+/** What the recognition returned for one photo, before the photos are merged: where each book was boxed, for checking. */
+export interface ScanPhoto {
+  name: string; width: number; height: number;
+  books: { title: string; author: string; copies: number; box: number[] | null; match: { title: string; author: string; score: number; inStock: boolean } | null }[];
+}
+export interface ScanResult { model: string; frames: number; audio: boolean; books: ScanBook[]; photos?: ScanPhoto[]; }
 
 /** Which instructions the recognition uses: 'video' for recommendation videos, 'shelf' for books to add to stock. */
 export type ScanMode = 'video' | 'shelf';
@@ -394,7 +399,19 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
       const res = await sendScan(form, () => {});
       // Covers are cut from the original photo at full resolution.
       await addCovers(res.books, rects.map((rect) => ({ img, rect, photo: file })));
-      return res;
+      // Each box in the whole photo's pixels (Gemini gives it within the image sent: the photo or one of its halves).
+      const photo: ScanPhoto = {
+        name: file.name, width: img.width, height: img.height,
+        books: res.books.map((b) => {
+          const r = typeof b.cover_image === 'number' ? rects[b.cover_image] : undefined;
+          const box = r && b.cover_box?.length === 4
+            ? [r[0] + (b.cover_box[1] / 1000) * r[2], r[1] + (b.cover_box[0] / 1000) * r[3], r[0] + (b.cover_box[3] / 1000) * r[2], r[1] + (b.cover_box[2] / 1000) * r[3]].map(Math.round)
+            : null;
+          const m = b.matches?.[0];
+          return { title: b.title, author: b.author || '', copies: b.copies || 1, box, match: m ? { title: m.title, author: m.author || '', score: m.score, inStock: m.inStock } : null };
+        }),
+      };
+      return { ...res, photos: [photo] };
     } finally { img.close(); }
   };
   let done = 0;
@@ -414,7 +431,7 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
   await Promise.all([worker(), worker()]);
   const ok = results.filter(Boolean);
   if (!ok.length) throw failure ?? new Error('הזיהוי לא הצליח.');
-  return { model: ok[0].model, frames: ok.reduce((a, r) => a + r.frames, 0), audio: false, books: mergeScanBooks(ok.flatMap((r) => r.books)) };
+  return { model: ok[0].model, frames: ok.reduce((a, r) => a + r.frames, 0), audio: false, books: mergeScanBooks(ok.flatMap((r) => r.books)), photos: ok.flatMap((r) => r.photos ?? []) };
 }
 
 async function sendScan(form: FormData, onProgress: (text: string) => void): Promise<ScanResult> {

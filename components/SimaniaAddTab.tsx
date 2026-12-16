@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from 'react';
 import './SimaniaSync.css';
 import './SimaniaAdd.css';
 import './BookEditor.css';
-import { scanImages, scanVideo, type ScanBook } from '@/lib/videoFrames';
+import { scanImages, scanVideo, type ScanBook, type ScanPhoto } from '@/lib/videoFrames';
+import ScanPhotosCheck from '@/components/ScanPhotosCheck';
 import { MediaLightbox, MediaStrip, useMediaUrls } from '@/components/MediaViewer';
 import { CONDITIONS, SimaniaBridge, fit, offerPrice, queriesFor, suggestPrice, type CatalogBook } from '@/lib/simania-bridge';
 import { bookKey, cleanList, fetchCategoryEdits, fileCategories } from '@/lib/categories';
@@ -79,6 +80,7 @@ export default function SimaniaAddTab() {
   const [error, setError] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
   const [model, setModel] = useState('');
+  const [scanPhotos, setScanPhotos] = useState<ScanPhoto[]>([]); // where each book was boxed in each photo, for checking
   const [condition, setCondition] = useState(4);
   const [connected, setConnected] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -129,6 +131,7 @@ export default function SimaniaAddTab() {
     try {
       const res = video ? await scanVideo(files[0], setBusy, 'shelf') : await scanImages(files, setBusy);
       setModel(res.model);
+      setScanPhotos(res.photos ?? []);
       const found: Row[] = res.books.map((b: ScanBook) => ({
         key: nextKey++, title: b.title, author: b.author || '', copies: b.copies || 1,
         inSite: b.matches?.[0] && b.matches[0].score >= 0.75 ? `${b.matches[0].title}${b.matches[0].inStock ? '' : ' (לא במלאי)'}` : null,
@@ -353,7 +356,7 @@ export default function SimaniaAddTab() {
           <li>
             בחרו תמונות (אפשר כמה) או סרטון אחד:{' '}
             <input type="file" accept="image/*,video/*" multiple disabled={!!busy}
-              onChange={(e) => { setFiles([...(e.target.files ?? [])]); setRows([]); setDone(null); setError(''); }} />
+              onChange={(e) => { setFiles([...(e.target.files ?? [])]); setRows([]); setScanPhotos([]); setDone(null); setError(''); }} />
             {files.length > 0 && !pickedOk && <span className="msg err" style={{ display: 'block', marginTop: 6 }}>אפשר לבחור כמה תמונות, או סרטון אחד בלבד.</span>}
             {pickedOk && <MediaStrip media={media} />}
           </li>
@@ -536,6 +539,7 @@ export default function SimaniaAddTab() {
           )}
         </section>
       )}
+      <ScanPhotosCheck photos={scanPhotos} media={media} />
       <CoverLog version={logVersion} />
       {editing !== null && (() => {
         const r = rows.find((x) => x.key === editing);
