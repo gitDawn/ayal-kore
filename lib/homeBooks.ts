@@ -1,4 +1,4 @@
-// The books grid at the top of the home page ("ספרים פופולריים"), as staff arrange it:
+// The books grid at the top of the home page ("מומלצים בחנות"), as staff arrange it:
 // chosen books first, in the order staff set; then, if wanted, the most popular books on Simania
 // fill the rest. Books staff removed never show there. Saved as one public row in book_descriptions.
 import { supabase } from './supabase';
