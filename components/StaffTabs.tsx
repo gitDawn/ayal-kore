@@ -15,14 +15,16 @@ import BackupTab from '@/components/BackupTab';
 import SimaniaAddTab from '@/components/SimaniaAddTab';
 import MissingCovers from '@/components/MissingCovers';
 import HomeBooksAdmin from '@/components/HomeBooksAdmin';
+import ReplyDraft from '@/components/ReplyDraft';
 
-export type Section = 'upload' | 'edit' | 'covers' | 'simania' | 'searches' | 'recommendations' | 'backup' | 'simania-add' | 'missing' | 'home-books';
+export type Section = 'upload' | 'edit' | 'covers' | 'simania' | 'searches' | 'recommendations' | 'backup' | 'simania-add' | 'missing' | 'home-books' | 'reply';
 
 const PATHS: Record<Section, string> = {
   upload: '/admin/upload', edit: '/admin/edit-books', covers: '/admin', simania: '/admin/simania',
   searches: '/admin/searches', recommendations: '/admin/recommendations', backup: '/admin/backup',
   'simania-add': '/admin/simania-add', missing: '/admin/missing-covers',
   'home-books': '/admin/home-books',
+  reply: '/admin/reply',
 };
 export const BANNERS: Record<Section, [string, string]> = {
   upload: ['עדכון מלאי מקובץ', 'העלאת קובץ מלאי בפורמט CSV'],
@@ -34,6 +36,7 @@ export const BANNERS: Record<Section, [string, string]> = {
   backup: ['גיבוי', 'הורדת הנתונים והכריכות למחשב'],
   missing: ['כריכות חסרות', 'ספרים במלאי בלי כריכה באתר, מהפופולרי ביותר'],
   'home-books': ['ספרים בדף הבית', 'אילו ספרים מוצגים בכניסה לאתר, ובאיזה סדר'],
+  reply: ['תשובה ללקוח', 'בדיקת ספרים שלקוח שאל עליהם מול המלאי, ותשובה מוכנה לשליחה'],
   'simania-add': ['כריכה מתוך תמונה', 'זיהוי ספרים וכריכות מתמונה או סרטון, שמירת הכריכות באתר והוספה לסימניה'],
 };
 
@@ -45,6 +48,7 @@ export function useSection(): Section {
   if (p.endsWith('/simania-add')) return 'simania-add';
   if (p.endsWith('/missing-covers')) return 'missing';
   if (p.endsWith('/home-books')) return 'home-books';
+  if (p.endsWith('/reply')) return 'reply';
   if (p.endsWith('/simania')) return 'simania';
   if (p.endsWith('/searches')) return 'searches';
   if (p.endsWith('/recommendations')) return 'recommendations';
@@ -61,6 +65,7 @@ export default function StaffTabs({ section, uploader }: { section: Section; upl
   return (
     <>
       <div className="chips" role="tablist" style={{ justifyContent: 'flex-start', margin: 0 }}>
+        {tab('reply', 'תשובה ללקוח')}
         {tab('covers', 'ייבוא כריכות')}
         {tab('missing', 'כריכות חסרות')}
         {tab('simania-add', 'כריכה מתוך תמונה')}
@@ -78,6 +83,7 @@ export default function StaffTabs({ section, uploader }: { section: Section; upl
         : section === 'missing' ? <MissingCovers />
         : section === 'searches' ? <SearchStats />
         : section === 'home-books' ? <HomeBooksAdmin />
+        : section === 'reply' ? <ReplyDraft />
         : section === 'recommendations' ? <RecommendationsAdmin />
         : section === 'backup' ? <BackupTab />
         : section === 'edit' ? <BookEditor key={openKey ?? 'all'} initialKey={openKey} />
