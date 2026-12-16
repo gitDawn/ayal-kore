@@ -13,3 +13,4 @@
 .hb-book small { color: var(--muted); }
 .hb-tag { margin-inline-start: 6px; font-size: 12px; color: var(--danger); }
 .hb-tag.soft { color: var(--muted); }
+.hb-x { color: var(--danger); font-weight: 700; }

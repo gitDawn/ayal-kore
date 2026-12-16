@@ -88,7 +88,7 @@ export default function HomeBooksAdmin() {
         <h2>הספרים בדף הבית</h2>
         <p className="sub">
           הספרים שבחרתם מוצגים ראשונים, בסדר שקבעתם כאן. אחריהם האתר יכול להשלים עד {data.show} ספרים מהפופולריים בסימניה (במלאי ועם כריכה).
-          ספר שמורידים מדף הבית לא יופיע שם גם בהשלמה, עד שמחזירים אותו. השינויים נכנסים לאתר רק אחרי שמירה.
+          ספר שמוחקים מהרשימה לא יופיע בדף הבית גם בהשלמה, עד שמחזירים אותו. השינויים נכנסים לאתר רק אחרי שמירה.
         </p>
         <div className="hb-save">
           <button className="btn dark" type="button" disabled={!dirty || busy} onClick={save}>{busy ? 'שומר…' : 'שמירה'}</button>
@@ -101,8 +101,9 @@ export default function HomeBooksAdmin() {
 
       <section className="panel stack" style={{ gap: 10 }}>
         <h2>ספרים שבחרתם ({st.pinned.length})</h2>
+        <AddBooks chosen={new Set(st.pinned.map((b) => b.id))} full={st.pinned.length >= MAX_PINNED} onAdd={pin} />
         {st.pinned.length === 0
-          ? <p className="sub" style={{ margin: 0 }}>עדיין לא נבחרו ספרים, ולכן דף הבית מציג רק את הפופולריים. חפשו למטה והוסיפו, או הוסיפו מתוך ההשלמה האוטומטית.</p>
+          ? <p className="sub" style={{ margin: 0 }}>עדיין לא נבחרו ספרים, ולכן דף הבית מציג רק את הפופולריים. חפשו למעלה והוסיפו, או הוסיפו מתוך ההשלמה האוטומטית.</p>
           : (
             <ol className="hb-list">
               {st.pinned.map((b, i) => (
@@ -110,16 +111,14 @@ export default function HomeBooksAdmin() {
                   <span className="hb-num">{i + 1}</span>
                   {bookLine(b)}
                   <span className="rec-admin-actions">
-                    <button className="btn ghost" type="button" disabled={i === 0} onClick={() => move(i, 0)} aria-label={`העברת ${b.title} לראש הרשימה`} title="לראש הרשימה">⇈</button>
-                    <button className="btn ghost" type="button" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`העברת ${b.title} למעלה`}>↑</button>
-                    <button className="btn ghost" type="button" disabled={i === st.pinned.length - 1} onClick={() => move(i, i + 1)} aria-label={`העברת ${b.title} למטה`}>↓</button>
-                    <button className="btn ghost" type="button" onClick={() => removeFromHome(b)}>הורדה</button>
+                    <button className="btn ghost" type="button" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`העלאת ${b.title} בדירוג`} title="להעלות בדירוג">↑</button>
+                    <button className="btn ghost" type="button" disabled={i === st.pinned.length - 1} onClick={() => move(i, i + 1)} aria-label={`הורדת ${b.title} בדירוג`} title="להוריד בדירוג">↓</button>
+                    <button className="btn ghost hb-x" type="button" onClick={() => removeFromHome(b)} aria-label={`מחיקת ${b.title} מהרשימה`} title="מחיקה מהרשימה">✕</button>
                   </span>
                 </li>
               ))}
             </ol>
           )}
-        <AddBooks chosen={new Set(st.pinned.map((b) => b.id))} full={st.pinned.length >= MAX_PINNED} onAdd={pin} />
       </section>
 
       <section className="panel stack" style={{ gap: 10 }}>
@@ -138,7 +137,7 @@ export default function HomeBooksAdmin() {
                   {bookLine(b)}
                   <span className="rec-admin-actions">
                     <button className="btn ghost" type="button" disabled={st.pinned.length >= MAX_PINNED} onClick={() => pin(b)}>הוספה לבחירה</button>
-                    <button className="btn ghost" type="button" onClick={() => removeFromHome(b)}>הורדה</button>
+                    <button className="btn ghost hb-x" type="button" onClick={() => removeFromHome(b)} aria-label={`מחיקת ${b.title} מהרשימה`} title="מחיקה מהרשימה">✕</button>
                   </span>
                 </li>
               ))}
@@ -149,7 +148,7 @@ export default function HomeBooksAdmin() {
 
       {st.hidden.length > 0 && (
         <section className="panel stack" style={{ gap: 10 }}>
-          <h2>ספרים שהורדו מדף הבית ({st.hidden.length})</h2>
+          <h2>ספרים שנמחקו מהרשימה ({st.hidden.length})</h2>
           <ul className="hb-list">
             {st.hidden.map((b) => (
               <li key={b.id}>
@@ -185,7 +184,7 @@ function AddBooks({ chosen, full, onAdd }: { chosen: Set<string>; full: boolean;
 
   return (
     <div className="stack" style={{ gap: 8 }}>
-      <b>הוספת ספר</b>
+      <b>הוסף ספר</b>
       <form className="rl-row" onSubmit={search}>
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש ספר במלאי לפי שם או מחבר" aria-label="חיפוש ספר במלאי" />
         <button className="btn" type="submit" disabled={searching || !q.trim()}>{searching ? '…' : 'חיפוש'}</button>
