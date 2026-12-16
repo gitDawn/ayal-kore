@@ -76,7 +76,7 @@ function agree(a: Word, b: Word): number {
 // Words a customer adds around a title that say nothing about which book it is.
 const NOISE = new Set([
   'כחדש', 'חדש', 'חדשה', 'כמו', 'מצב', 'מצוין', 'מצויין', 'שח', 'ש', 'ח', 'כריכה', 'קשה', 'רכה',
-  'מהדורה', 'מעודכנת', 'ספרו', 'ספרה', 'ספרם', 'סיפרו', 'סיפרה', 'סיפרם', 'של', 'הספר', 'ספר', 'מאת',
+  'מהדורה', 'מהדורת', 'מעודכנת', 'ספרו', 'ספרה', 'ספרם', 'סיפרו', 'סיפרה', 'סיפרם', 'של', 'הספר', 'ספר', 'מאת',
   'בעריכת', 'עריכה', 'ערך', 'ערכה', 'כרך', 'חלק', 'ו', 'את', 'גם', 'עותק', 'בבקשה', 'אם', 'יש',
 ]);
 const isNoise = (t: string) => NOISE.has(t) || /^\d+(שח|ש|₪)?$/.test(t) || t.length === 1;
@@ -85,7 +85,8 @@ const weight = (t: string) => (isNoise(t) ? 0.3 : t.length <= 2 ? 0.5 : 1);
 // Lines that are conversation rather than a book.
 const CHAT = /אשמח|תודה|שלום|בוקר טוב|ערב טוב|שבוע טוב|לילה טוב|היי(?:\s|$)|קניתי|תבדוק|תעדכן|לעדכן|עדכון|במלאי|זמינות|מחיר|משלוח|שליח|שומר|אפשרות|אפשר|יש לך|יש לכם|הספרים הבאים|ספרים:|\?|🙏/;
 const GREETING = /^(?:בוקר טוב|ערב טוב|שבוע טוב|לילה טוב|צהריים טובים|צהרים טובים|שבת שלום|שלום|היי|הי|תודה(?: רבה)?)(?:[\s,.!]|[^\p{L}\p{N}])*.{0,15}$/u;
-export const DELIVERY = /שליח|משלוח|לשלוח|במשלוח|דואר/;
+// Whole words only, so a name like "אדוארד" is not a request for mail delivery.
+export const DELIVERY = /(?:^|[^\u0590-\u05FF])[ובלה]?(?:שליח|משלוח|שלוח|דואר)/;
 
 const WA_HEADER = /^\s*\[[^\]]{3,40}\]\s*[^:]{0,60}:\s*/;   // [12/15, 22:27] name:
 const LIST_MARK = /^\s*(?:\d{1,3}\s*[.)]\s+|[-–—•*·]\s+|[א-ת]\s*[.)]\s+)/;
@@ -130,8 +131,9 @@ export function buildIndex(books: MatchBook[]): MatchIndex {
   const post = new Map<string, number[]>();
   books.forEach((book, i) => {
     const title = words(book.title);
-    const parts = book.title.split(/\s*[:]\s*|\s+[-–—]\s+/);
-    const main = parts.length > 1 && parts[0].trim() ? words(parts[0]) : null;
+    // The title without its subtitle or a note in brackets ("הנעדר [מהדורת 2026]").
+    const bare = book.title.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').split(/\s*[:]\s*|\s+[-–—]\s+/)[0].trim();
+    const main = bare && bare !== book.title.trim() ? words(bare) : null;
     entries.push({ book, title, main, author: words(book.author), extra: words(`${book.publisher} ${book.year ?? ''}`) });
     const seen = new Set<string>();
     for (const w of [...title, ...words(book.author)]) {
@@ -172,8 +174,13 @@ function score(q: Word[], e: Entry): number {
   const qSig = q.filter((w) => !isNoise(w.t));
   const qcov = qSig.length ? cover(qSig, [...e.title, ...e.author, ...e.extra]) : 1;
   const acov = e.author.length ? cover(e.author, q) : 0;
-  const s = acov > 0 ? 0.55 * tcov + 0.15 * acov + 0.3 * qcov : 0.6 * tcov + 0.4 * qcov;
-  // A one-word title inside a longer request ("אש" in "אש זרה") is only a guess.
+  // Without the author's name, the customer's other words must fit the book too
+  // ("חנות הספרים של מר פנומברה" is not "חנות הספרים").
+  const s = acov > 0 ? 0.55 * tcov + 0.15 * acov + 0.3 * qcov : 0.5 * tcov + 0.5 * qcov;
+  // A one-word title inside a longer request ("אש" in "אש זרה") is only a guess,
+  // and inside a long request ("הבא" in "שש הצעות לאלף הבא") not even that.
+  if (tSig <= 1 && qcov < 0.5) return Math.min(s, 0.4);
+  if (acov === 0 && qcov < 0.7) return Math.min(s, FOUND - 0.01);
   return tSig <= 1 && qcov < 0.85 ? Math.min(s, FOUND - 0.01) : s;
 }
 
