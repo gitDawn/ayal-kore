@@ -14,13 +14,15 @@ import RecommendationsAdmin from '@/components/RecommendationsAdmin';
 import BackupTab from '@/components/BackupTab';
 import SimaniaAddTab from '@/components/SimaniaAddTab';
 import MissingCovers from '@/components/MissingCovers';
+import HomeBooksAdmin from '@/components/HomeBooksAdmin';
 
-export type Section = 'upload' | 'edit' | 'covers' | 'simania' | 'searches' | 'recommendations' | 'backup' | 'simania-add' | 'missing';
+export type Section = 'upload' | 'edit' | 'covers' | 'simania' | 'searches' | 'recommendations' | 'backup' | 'simania-add' | 'missing' | 'home-books';
 
 const PATHS: Record<Section, string> = {
   upload: '/admin/upload', edit: '/admin/edit-books', covers: '/admin', simania: '/admin/simania',
   searches: '/admin/searches', recommendations: '/admin/recommendations', backup: '/admin/backup',
   'simania-add': '/admin/simania-add', missing: '/admin/missing-covers',
+  'home-books': '/admin/home-books',
 };
 export const BANNERS: Record<Section, [string, string]> = {
   upload: ['עדכון מלאי מקובץ', 'העלאת קובץ מלאי בפורמט CSV'],
@@ -31,6 +33,7 @@ export const BANNERS: Record<Section, [string, string]> = {
   recommendations: ['המלצות', 'סרטונים מפייסבוק והספרים שמופיעים בהם'],
   backup: ['גיבוי', 'הורדת הנתונים והכריכות למחשב'],
   missing: ['כריכות חסרות', 'ספרים במלאי בלי כריכה באתר, מהפופולרי ביותר'],
+  'home-books': ['ספרים בדף הבית', 'אילו ספרים מוצגים בכניסה לאתר, ובאיזה סדר'],
   'simania-add': ['כריכה מתוך תמונה', 'זיהוי ספרים וכריכות מתמונה או סרטון, שמירת הכריכות באתר והוספה לסימניה'],
 };
 
@@ -41,6 +44,7 @@ export function useSection(): Section {
   if (p.endsWith('/covers')) return 'covers';
   if (p.endsWith('/simania-add')) return 'simania-add';
   if (p.endsWith('/missing-covers')) return 'missing';
+  if (p.endsWith('/home-books')) return 'home-books';
   if (p.endsWith('/simania')) return 'simania';
   if (p.endsWith('/searches')) return 'searches';
   if (p.endsWith('/recommendations')) return 'recommendations';
@@ -64,6 +68,7 @@ export default function StaffTabs({ section, uploader }: { section: Section; upl
         {tab('upload', 'עדכון מלאי מקובץ')}
         {tab('searches', 'חיפושים באתר')}
         {tab('edit', 'עריכת ספרים')}
+        {tab('home-books', 'ספרים בדף הבית')}
         {tab('recommendations', 'המלצות')}
         {tab('backup', 'גיבוי')}
       </div>
@@ -72,6 +77,7 @@ export default function StaffTabs({ section, uploader }: { section: Section; upl
         : section === 'simania-add' ? <SimaniaAddTab />
         : section === 'missing' ? <MissingCovers />
         : section === 'searches' ? <SearchStats />
+        : section === 'home-books' ? <HomeBooksAdmin />
         : section === 'recommendations' ? <RecommendationsAdmin />
         : section === 'backup' ? <BackupTab />
         : section === 'edit' ? <BookEditor key={openKey ?? 'all'} initialKey={openKey} />

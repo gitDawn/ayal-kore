@@ -1,13 +1,11 @@
 // Stock search for the staff recommendation editor: ?q=words (title or author) or ?ids=a,b,c.
 import { getCatalog, type Book } from '@/lib/server-catalog';
 import { norm } from '@/lib/inventory';
+import { bookHit } from '@/lib/bookHit';
 
 export const dynamic = 'force-dynamic';
 
-const hit = (b: Book) => ({
-  id: b.id, path: b.path, title: b.title, author: b.author,
-  price: b.copies[0]?.price ?? 0, condition: b.copies[0]?.condition ?? '', copies: b.copies.length, cover: b.cover, inStock: b.inStock,
-});
+const hit = bookHit;
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
