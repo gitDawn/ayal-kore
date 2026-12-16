@@ -95,6 +95,45 @@ export interface ScanBook {
   coverPhoto?: Blob;                                           // the photo (or video frame) the cover was cut from
 }
 
+const scanWords = (t: string) => t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase().split(' ').filter((w) => w.length > 1);
+
+/** Two words are the same allowing one letter of spelling difference ("לקסנס" / "לכסנס"). */
+function nearScanWord(a: string, b: string) {
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+/** The same book read twice: both matched to one book on the site, or the same title (a letter of spelling allowed)
+ *  with no other author. A title with an extra word ("שוב עומדים בטור") is another book. */
+function sameScanBook(a: ScanBook, b: ScanBook): boolean {
+  const ma = a.matches?.[0], mb = b.matches?.[0];
+  if (ma && mb && ma.score >= 0.75 && mb.score >= 0.75) return ma.id === mb.id;
+  const ta = scanWords(a.title), tb = scanWords(b.title);
+  if (!ta.length || ta.length !== tb.length) return false;
+  if (!ta.every((w) => tb.some((v) => nearScanWord(w, v))) || !tb.every((w) => ta.some((v) => nearScanWord(w, v)))) return false;
+  const aa = scanWords(a.author || ''), ab = scanWords(b.author || '');
+  return !aa.length || !ab.length || aa.some((w) => ab.some((v) => nearScanWord(w, v)));
+}
+
+/** One row per book: every sighting of the same book counts as a copy (5 sightings = 5 copies to add). */
+export function mergeScanBooks(books: ScanBook[]): ScanBook[] {
+  const out: ScanBook[] = [];
+  for (const b of books) {
+    const had = out.find((o) => sameScanBook(o, b));
+    if (!had) { out.push({ ...b, copies: b.copies || 1 }); continue; }
+    had.copies = (had.copies || 1) + (b.copies || 1);
+    if (!had.author && b.author) had.author = b.author;
+    if (b.featured) had.featured = true;
+    if ((b.matches?.[0]?.score ?? 0) > (had.matches?.[0]?.score ?? 0)) had.matches = b.matches;
+    if (b.cover && (!had.cover || (b.coverArea ?? 0) > (had.coverArea ?? 0))) { had.cover = b.cover; had.coverHq = b.coverHq; had.coverArea = b.coverArea; had.coverOdd = b.coverOdd; had.coverSource = b.coverSource; had.coverCorners = b.coverCorners; had.coverSourceSize = b.coverSourceSize; had.coverCut = b.coverCut; had.coverPhoto = b.coverPhoto; }
+  }
+  return out;
+}
+
 /** The image region (in the original picture) that each sent image shows. */
 type Rect = [number, number, number, number];
 
@@ -373,22 +412,7 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
   await Promise.all([worker(), worker()]);
   const ok = results.filter(Boolean);
   if (!ok.length) throw failure ?? new Error('הזיהוי לא הצליח.');
-  // The same book seen in several pictures is listed once, and every sighting counts as a copy:
-  // the copies seen in each picture are added up (5 sightings = 5 copies to add).
-  const key = (t: string) => t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
-  const seen = new Map<string, ScanBook>();
-  for (const r of ok) for (const b of r.books) {
-    const k = key(b.title);
-    const had = seen.get(k);
-    if (!had) seen.set(k, { ...b });
-    else {
-      had.copies = (had.copies || 1) + (b.copies || 1);
-      if (!had.author && b.author) had.author = b.author;
-      if (!had.matches?.length && b.matches?.length) had.matches = b.matches;
-      if (b.cover && (!had.cover || (b.coverArea ?? 0) > (had.coverArea ?? 0))) { had.cover = b.cover; had.coverHq = b.coverHq; had.coverArea = b.coverArea; had.coverOdd = b.coverOdd; had.coverSource = b.coverSource; had.coverCorners = b.coverCorners; had.coverSourceSize = b.coverSourceSize; had.coverCut = b.coverCut; had.coverPhoto = b.coverPhoto; }
-    }
-  }
-  return { model: ok[0].model, frames: ok.reduce((a, r) => a + r.frames, 0), audio: false, books: [...seen.values()] };
+  return { model: ok[0].model, frames: ok.reduce((a, r) => a + r.frames, 0), audio: false, books: mergeScanBooks(ok.flatMap((r) => r.books)) };
 }
 
 async function sendScan(form: FormData, onProgress: (text: string) => void): Promise<ScanResult> {

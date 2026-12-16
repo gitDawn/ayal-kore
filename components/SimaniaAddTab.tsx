@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import './SimaniaSync.css';
 import './SimaniaAdd.css';
 import './BookEditor.css';
-import { scanImages, scanVideo, type ScanBook } from '@/lib/videoFrames';
+import { mergeScanBooks, scanImages, scanVideo, type ScanBook } from '@/lib/videoFrames';
 import { MediaLightbox, MediaStrip, useMediaUrls } from '@/components/MediaViewer';
 import { CONDITIONS, SimaniaBridge, fit, offerPrice, queriesFor, suggestPrice, type CatalogBook } from '@/lib/simania-bridge';
 import { bookKey, cleanList, fetchCategoryEdits, fileCategories } from '@/lib/categories';
@@ -129,7 +129,8 @@ export default function SimaniaAddTab() {
     try {
       const res = video ? await scanVideo(files[0], setBusy, 'shelf') : await scanImages(files, setBusy);
       setModel(res.model);
-      const found: Row[] = res.books.map((b: ScanBook) => ({
+      // One row per book, with the sightings counted as copies (a video can also list a book twice).
+      const found: Row[] = mergeScanBooks(res.books).map((b: ScanBook) => ({
         key: nextKey++, title: b.title, author: b.author || '', copies: b.copies || 1,
         inSite: b.matches?.[0] && b.matches[0].score >= 0.75 ? `${b.matches[0].title}${b.matches[0].inStock ? '' : ' (לא במלאי)'}` : null,
         site: b.matches?.[0] && b.matches[0].score >= 0.75 ? { title: b.matches[0].title, author: b.matches[0].author || '' } : null,
