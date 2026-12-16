@@ -354,6 +354,8 @@ export async function scanVideo(file: File, onProgress: (text: string) => void, 
     const imgs = await Promise.all(parts.map((b) => createImageBitmap(b)));
     await addCovers(res.books, imgs.map((img, i) => ({ img, rect: [0, 0, img.width, img.height] as Rect, photo: parts[i] })));
     imgs.forEach((i) => i.close());
+    // One row per book, with every reading of it counted as a copy.
+    res.books = mergeScanBooks(res.books);
   }
   return res;
 }
