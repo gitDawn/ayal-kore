@@ -430,8 +430,10 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
             return (w * h) / (a(p) + a(q) - w * h);
           };
           for (let i = boxes.length - 1; i > 0; i--) if (boxes.slice(0, i).some((q) => iou(q, boxes[i]) > 0.5)) boxes.splice(i, 1);
+          // Each box is one copy on the photo: never fewer copies than boxes (the list's copies field follows).
+          b.copies = Math.max(b.copies || 1, boxes.length);
           const m = b.matches?.[0];
-          return { title: b.title, author: b.author || '', copies: b.copies || 1, box, boxes, match: m ? { title: m.title, author: m.author || '', score: m.score, inStock: m.inStock } : null };
+          return { title: b.title, author: b.author || '', copies: b.copies, box, boxes, match: m ? { title: m.title, author: m.author || '', score: m.score, inStock: m.inStock } : null };
         }),
       };
       return { ...res, photos: [photo] };
