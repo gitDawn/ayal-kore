@@ -408,6 +408,9 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
     out.forEach((b, i) => form.append('frames', b, `f${i}.jpg`));
     form.append('mode', 'shelf');
     if (wantBoxes()) form.append('boxes', '1');
+    // Staff tests: ?model=... in the page address asks one model (the server takes only models from its own list).
+    const testModel = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('model');
+    if (testModel) form.append('model', testModel);
     try {
       const res = await sendScan(form, () => {});
       // Covers are cut from the original photo at full resolution.
