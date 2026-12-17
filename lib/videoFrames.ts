@@ -86,6 +86,7 @@ export interface ScanMatch extends BookHit { score: number; }
 export interface ScanBook {
   title: string; author?: string; featured: boolean; source?: string; copies?: number; matches: ScanMatch[];
   cover_image?: number; cover_box?: number[];                 // where Gemini saw the front cover (shelf mode)
+  boxes?: { image: number; box: number[] }[];                 // where each copy is (spine or cover), when asked for
   cover?: Blob; coverHq?: boolean; coverArea?: number;        // that cover, cut from the staff's own photo or video
   coverOdd?: boolean;                                          // the cut looks wrong (likely two books, or part of one)
   coverSource?: Blob;                                          // a wider cut around the cover, to fix the corners by hand
@@ -324,10 +325,19 @@ async function addCovers(books: ScanBook[], sources: { img: ImageBitmap; rect: R
 /** What the recognition returned for one photo, before the photos are merged: where each book was boxed, for checking. */
 export interface ScanPhoto {
   name: string; width: number; height: number;
-  books: { title: string; author: string; copies: number; box: number[] | null; match: { title: string; author: string; score: number; inStock: boolean } | null }[];
+  books: { title: string; author: string; copies: number; box: number[] | null; boxes: number[][]; match: { title: string; author: string; score: number; inStock: boolean } | null }[];
 }
 /** Sent on window after a photo scan, with { photos: ScanPhoto[], files: File[] }. */
 export const SCAN_PHOTOS_EVENT = 'cover-scan-photos';
+
+/** Ask the recognition for a box around every copy in the photo (spines too), to mark the books on it.
+ *  Off for now; the staff can try it by adding ?boxes=1 to the page address. */
+const BOXES_DEFAULT = false;
+function wantBoxes() {
+  if (typeof window === 'undefined') return BOXES_DEFAULT;
+  const q = new URLSearchParams(window.location.search).get('boxes');
+  return q === null ? BOXES_DEFAULT : q !== '0';
+}
 export interface ScanResult { model: string; frames: number; audio: boolean; books: ScanBook[]; photos?: ScanPhoto[]; }
 
 /** Which instructions the recognition uses: 'video' for recommendation videos, 'shelf' for books to add to stock. */
@@ -397,6 +407,7 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
     const form = new FormData();
     out.forEach((b, i) => form.append('frames', b, `f${i}.jpg`));
     form.append('mode', 'shelf');
+    if (wantBoxes()) form.append('boxes', '1');
     try {
       const res = await sendScan(form, () => {});
       // Covers are cut from the original photo at full resolution.
@@ -406,11 +417,21 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
         name: file.name, width: img.width, height: img.height,
         books: res.books.map((b) => {
           const r = typeof b.cover_image === 'number' ? rects[b.cover_image] : undefined;
-          const box = r && b.cover_box?.length === 4
-            ? [r[0] + (b.cover_box[1] / 1000) * r[2], r[1] + (b.cover_box[0] / 1000) * r[3], r[0] + (b.cover_box[3] / 1000) * r[2], r[1] + (b.cover_box[2] / 1000) * r[3]].map(Math.round)
-            : null;
+          // A box [ymin, xmin, ymax, xmax] (0 to 1000 within the image sent) as [x0, y0, x1, y1] in the photo's pixels.
+          const px = (q: Rect, v: number[]) => [q[0] + (v[1] / 1000) * q[2], q[1] + (v[0] / 1000) * q[3], q[0] + (v[3] / 1000) * q[2], q[1] + (v[2] / 1000) * q[3]].map(Math.round);
+          const box = r && b.cover_box?.length === 4 ? px(r, b.cover_box) : null;
+          const boxes = (b.boxes ?? []).filter((x) => rects[x.image] && x.box?.length === 4).map((x) => px(rects[x.image], x.box));
+          if (!boxes.length && box) boxes.push(box);
+          // The same copy given twice (in the whole photo and in a close-up) keeps one box.
+          const iou = (p: number[], q: number[]) => {
+            const w = Math.min(p[2], q[2]) - Math.max(p[0], q[0]), h = Math.min(p[3], q[3]) - Math.max(p[1], q[1]);
+            if (w <= 0 || h <= 0) return 0;
+            const a = (v: number[]) => (v[2] - v[0]) * (v[3] - v[1]);
+            return (w * h) / (a(p) + a(q) - w * h);
+          };
+          for (let i = boxes.length - 1; i > 0; i--) if (boxes.slice(0, i).some((q) => iou(q, boxes[i]) > 0.5)) boxes.splice(i, 1);
           const m = b.matches?.[0];
-          return { title: b.title, author: b.author || '', copies: b.copies || 1, box, match: m ? { title: m.title, author: m.author || '', score: m.score, inStock: m.inStock } : null };
+          return { title: b.title, author: b.author || '', copies: b.copies || 1, box, boxes, match: m ? { title: m.title, author: m.author || '', score: m.score, inStock: m.inStock } : null };
         }),
       };
       return { ...res, photos: [photo] };

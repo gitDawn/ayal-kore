@@ -34,6 +34,16 @@ List every distinct book whose title you can actually read.
   Each box holds exactly ONE book: when covers touch, lie one above the other or overlap, stop the box at this book's own edge.
   Leave both out for a book seen only by its spine, or when its cover is mostly hidden.`;
 
+// Asked when the staff want every book marked on the photo: a box around each copy, spines too.
+const BOXES_RULES = `
+- boxes: where each copy of this book is, so it can be marked on the photo. Give one entry for EVERY copy you see
+  (so a book with copies = 3 has 3 entries). Each entry: image = the number of the image (0 = the first image sent),
+  and box = [ymin, xmin, ymax, xmax] around that one copy in that image, each from 0 to 1000 relative to that image's
+  height and width. Box the whole visible book: its spine when only the spine shows (in a pile of books lying flat,
+  each spine is a long thin strip across the photo), or its front cover. Each box holds exactly ONE book, from its own
+  edge to its own edge, never two neighbouring books. Give each copy once, in image 0 (the whole photo or frame)
+  whenever it is visible there; use a close-up image only for a copy that image 0 does not show.`;
+
 const SCHEMA = {
   type: 'OBJECT',
   properties: {
@@ -66,6 +76,30 @@ const SHELF_SCHEMA = {
           ...SCHEMA.properties.books.items.properties,
           cover_image: { type: 'INTEGER' },
           cover_box: { type: 'ARRAY', items: { type: 'INTEGER' } },
+        },
+      },
+    },
+  },
+};
+
+// The shelf answer with a box for every copy.
+const BOXES_SCHEMA = {
+  ...SHELF_SCHEMA,
+  properties: {
+    books: {
+      ...SHELF_SCHEMA.properties.books,
+      items: {
+        ...SHELF_SCHEMA.properties.books.items,
+        properties: {
+          ...SHELF_SCHEMA.properties.books.items.properties,
+          boxes: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: { image: { type: 'INTEGER' }, box: { type: 'ARRAY', items: { type: 'INTEGER' } } },
+              required: ['image', 'box'],
+            },
+          },
         },
       },
     },
@@ -129,7 +163,7 @@ async function askCorners(key: string, image: File): Promise<{ corners: number[]
   throw new Error(/abort|demand|overload|unavailable|quota|rate/i.test(last) || !last ? 'busy' : last);
 }
 
-interface Found { title: string; author?: string; featured: boolean; source?: string; copies?: number; cover_image?: number; cover_box?: number[]; }
+interface Found { title: string; author?: string; featured: boolean; source?: string; copies?: number; cover_image?: number; cover_box?: number[]; boxes?: { image: number; box: number[] }[]; }
 
 async function isStaff(token: string): Promise<boolean> {
   if (!token) return false;
@@ -246,6 +280,7 @@ function mergeFound(answers: Found[][]): Found[] {
       if (!same) { out.push({ ...f }); continue; }
       if (!same.author && f.author) same.author = f.author;
       if (!same.cover_box && f.cover_box) { same.cover_box = f.cover_box; same.cover_image = f.cover_image; }
+      if (!same.boxes?.length && f.boxes?.length) same.boxes = f.boxes;
     }
   }
   return out;
@@ -389,7 +424,8 @@ export async function POST(req: Request) {
   }
 
   const shelf = form.get('mode') === 'shelf';
-  const parts: unknown[] = [{ text: shelf ? SHELF_PROMPT : PROMPT }];
+  const withBoxes = shelf && form.get('boxes') === '1';
+  const parts: unknown[] = [{ text: shelf ? SHELF_PROMPT + (withBoxes ? BOXES_RULES : '') : PROMPT }];
   for (const f of frames) parts.push({ inlineData: { mimeType: 'image/jpeg', data: await toBase64(f) } });
   if (audio instanceof File && audio.size > 0) parts.push({ inlineData: { mimeType: 'audio/wav', data: await toBase64(audio) } });
 
@@ -401,9 +437,12 @@ export async function POST(req: Request) {
   };
   const trace: string[] = [];
   try {
-    const [found, c] = await Promise.all([shelf && !opts.model ? askShelf(key, parts, SHELF_SCHEMA, trace) : askGemini(key, parts, shelf ? SHELF_SCHEMA : SCHEMA, opts), getCatalog().finally(() => trace.push(`catalog ${Date.now() - t0}ms`))]);
+    const [found, c] = await Promise.all([shelf && !opts.model ? askShelf(key, parts, withBoxes ? BOXES_SCHEMA : SHELF_SCHEMA, trace) : askGemini(key, parts, shelf ? (withBoxes ? BOXES_SCHEMA : SHELF_SCHEMA) : SCHEMA, opts), getCatalog().finally(() => trace.push(`catalog ${Date.now() - t0}ms`))]);
     if (!c) return Response.json({ error: 'catalog' }, { status: 503 });
-    const books = found.books.map((f) => ({ ...f, matches: match(c, f.title, f.author) }));
+    const okBox = (x: { image?: unknown; box?: unknown }) => typeof x?.image === 'number' && x.image >= 0 && x.image < frames.length
+      && Array.isArray(x.box) && x.box.length === 4 && x.box.every((v) => typeof v === 'number' && v >= 0 && v <= 1000)
+      && x.box[2] > x.box[0] && x.box[3] > x.box[1];
+    const books = found.books.map((f) => ({ ...f, ...(f.boxes ? { boxes: f.boxes.filter(okBox) } : {}), matches: match(c, f.title, f.author) }));
     books.sort((x, y) => Number(y.featured) - Number(x.featured));
     return Response.json({ model: found.model, frames: frames.length, audio: audio instanceof File && audio.size > 0, ms: Date.now() - t0, trace, books });
   } catch (e) {
