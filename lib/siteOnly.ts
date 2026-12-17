@@ -10,9 +10,10 @@ import { refreshCatalog } from '@/app/actions';
 export interface SiteOnlyBook { title: string; author: string; category?: string; subcategory?: string; copies?: number }
 
 /** Adds the books as in stock on the site, `copies` copies each (one when not given; the times the book
- *  was seen in the photos), skipping books already in stock there.
+ *  was seen in the photos). Books already in stock there are skipped, unless `evenIfInStock`: then their
+ *  copies are added to the ones the site has.
  *  Returns the books that were added and the ones skipped. */
-export async function addSiteOnlyBooks(list: SiteOnlyBook[]): Promise<{ added: SiteOnlyBook[]; skipped: SiteOnlyBook[] }> {
+export async function addSiteOnlyBooks(list: SiteOnlyBook[], evenIfInStock = false): Promise<{ added: SiteOnlyBook[]; skipped: SiteOnlyBook[] }> {
   const sb = supabase();
   const { data: vs, error: ve } = await sb.from('inventory_versions').select('*').order('created_at', { ascending: false }).limit(1);
   if (ve) throw ve;
@@ -30,7 +31,7 @@ export async function addSiteOnlyBooks(list: SiteOnlyBook[]): Promise<{ added: S
     if (!title) continue;
     const row: BookRow = [title, author, '', 0, b.category || '', b.subcategory || '', '', null];
     const k = rowKey(row);
-    if (inStockKeys.has(k)) { skipped.push(b); continue; }
+    if (inStockKeys.has(k) && !evenIfInStock) { skipped.push(b); continue; }
     inStockKeys.add(k);
     const n = Math.max(1, Math.min(50, Math.round(b.copies || 1)));
     for (let i = 0; i < n; i++) fresh.push([...row] as BookRow);

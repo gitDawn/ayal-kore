@@ -273,8 +273,16 @@ export default function SimaniaAddTab() {
     } finally { setBusy(''); }
   }
 
-  // Books to add to the site only, without a price: not in stock on the site, and not added already.
-  const siteOnlyRows = rows.filter((r) => r.siteOnly && !r.siteInStock && r.status !== 'added' && r.status !== 'site' && r.status !== 'adding' && coverBook(r));
+  // Staff choice at the end of the list: add the copies to the site also for books it has in stock already.
+  const [addExisting, setAddExisting] = useState(false);
+  function toggleAddExisting(on: boolean) {
+    setAddExisting(on);
+    setRows((rs) => rs.map((r) => (r.siteInStock && r.status !== 'site' && r.status !== 'added' && r.status !== 'adding' ? { ...r, siteOnly: on } : r)));
+  }
+  // Books to add to the site only, without a price: not added already, and not in stock on the site
+  // (unless staff ticked "הוסף למלאי גם אם הספר קיים כבר").
+  const siteOnlyRows = rows.filter((r) => r.siteOnly && (addExisting || !r.siteInStock) && r.status !== 'added' && r.status !== 'site' && r.status !== 'adding' && coverBook(r));
+  const existingRows = siteOnlyRows.filter((r) => r.siteInStock);
   const [siteMsg, setSiteMsg] = useState('');
 
   async function addSiteOnly() {
@@ -282,11 +290,12 @@ export default function SimaniaAddTab() {
     const covers = siteOnlyRows.filter((r) => r.keepCover && r.cover && r.coverState !== 'saved').length;
     const catText = hasBatchCat ? ` קטגוריה באתר: ${[cleanList(batchCats).join(', '), cleanList(batchSubs).join(', ')].filter(Boolean).join(' › ')}.` : '';
     const copies = siteOnlyRows.reduce((n, r) => n + Math.max(1, r.copies || 1), 0);
-    if (!window.confirm(`להוסיף לאתר ${siteOnlyRows.length} ספרים (${copies} עותקים) בלי מחיר? באתר יופיע "לבדיקה במחסן" במקום מחיר. הם לא יתווספו לסימניה.${covers ? ` ${covers} כריכות מהצילום יישמרו.` : ''}${catText}`)) return;
+    const existingText = existingRows.length ? ` מתוכם ${existingRows.length} ספרים כבר במלאי באתר, והעותקים שלהם יתווספו לעותקים שכבר יש.` : '';
+    if (!window.confirm(`להוסיף לאתר ${siteOnlyRows.length} ספרים (${copies} עותקים) בלי מחיר?${existingText} באתר יופיע "לבדיקה במחסן" במקום מחיר. הם לא יתווספו לסימניה.${covers ? ` ${covers} כריכות מהצילום יישמרו.` : ''}${catText}`)) return;
     setError(''); setSiteMsg(''); setCatMsg(''); setBusy('מוסיף ספרים לאתר…');
     const list = [...siteOnlyRows];
     try {
-      const { added, skipped } = await addSiteOnlyBooks(list.map((r) => ({ ...coverBook(r)!, copies: Math.max(1, r.copies || 1) })));
+      const { added, skipped } = await addSiteOnlyBooks(list.map((r) => ({ ...coverBook(r)!, copies: Math.max(1, r.copies || 1) })), addExisting);
       const addedKeys = new Set(added.map((b) => bookKey(b.title, b.author)));
       const done = list.filter((r) => { const c = coverBook(r)!; return addedKeys.has(bookKey(c.title, c.author)); });
       for (const r of list) {
@@ -412,11 +421,11 @@ export default function SimaniaAddTab() {
                         onChange={(e) => update(r.key, { include: e.target.checked })} />
                       <span>הוספה לסימניה</span>
                     </label>
-                    {!r.siteInStock && r.status !== 'added' && r.status !== 'site' && (
+                    {(!r.siteInStock || addExisting) && r.status !== 'added' && r.status !== 'site' && (
                       <label className="add-include">
                         <input type="checkbox" checked={r.siteOnly} disabled={locked}
                           onChange={(e) => update(r.key, { siteOnly: e.target.checked })} />
-                        <span>לאתר בלי מחיר</span>
+                        <span>{r.siteInStock ? 'עוד עותקים לאתר' : 'לאתר בלי מחיר'}</span>
                       </label>
                     )}
                   </div>
@@ -525,6 +534,18 @@ export default function SimaniaAddTab() {
             <button className="btn ghost" type="button" disabled={!!busy} onClick={addManual}>+ ספר שלא זוהה</button>
             {missingPrice > 0 && <span className="muted" style={{ fontSize: 13 }}>ל־{missingPrice} ספרים חסר מחיר, והם לא יתווספו עד שיהיה.</span>}
           </div>
+
+          <label className="add-include" style={{ alignSelf: 'flex-start' }}>
+            <input type="checkbox" checked={addExisting} disabled={!!busy} onChange={(e) => toggleAddExisting(e.target.checked)} />
+            <span>הוסף למלאי גם אם הספר קיים כבר</span>
+          </label>
+
+          <ul className="muted" style={{ fontSize: 13, margin: 0, paddingInlineStart: 18 }}>
+            <li><b>הוספה לסימניה:</b> עותק אחד מכל ספר שמסומן &quot;הוספה לסימניה&quot;, עם המחיר והמצב שבשורה. באתר הוא יופיע אחרי עדכון מסימניה.</li>
+            <li><b>הוספה לאתר בלבד, בלי מחיר:</b> מכל ספר שמסומן &quot;לאתר בלי מחיר&quot; נוסף לאתר מספר העותקים שבשורה. במקום מחיר יופיע &quot;לבדיקה במחסן&quot;. לסימניה לא נוסף כלום.</li>
+            <li><b>ספר שכבר במלאי באתר:</b> מדולג, אלא אם מסמנים &quot;הוסף למלאי גם אם הספר קיים כבר&quot;. אז העותקים שבשורה מתווספים לעותקים שכבר יש באתר.</li>
+            <li><b>שמירת כריכות באתר בלבד:</b> שומר רק את הכריכות שסומנו, בלי להוסיף ספרים למלאי.</li>
+          </ul>
 
           {siteMsg && <p className="msg ok" style={{ margin: 0 }}>{siteMsg}</p>}
           {catMsg && <p className={/נכשלה/.test(catMsg) ? 'msg err' : 'msg ok'} style={{ margin: 0 }}>{catMsg}</p>}
