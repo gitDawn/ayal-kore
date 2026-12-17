@@ -331,8 +331,8 @@ export interface ScanPhoto {
 export const SCAN_PHOTOS_EVENT = 'cover-scan-photos';
 
 /** Ask the recognition for a box around every copy in the photo (spines too), to mark the books on it.
- *  Off for now; the staff can try it by adding ?boxes=1 to the page address. */
-const BOXES_DEFAULT = false;
+ *  On for every photo scan; ?boxes=0 in the page address turns it off. */
+const BOXES_DEFAULT = true;
 function wantBoxes() {
   if (typeof window === 'undefined') return BOXES_DEFAULT;
   const q = new URLSearchParams(window.location.search).get('boxes');
