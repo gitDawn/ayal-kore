@@ -31,7 +31,7 @@ export default function ScanPhotosCheck() {
     <section className="panel stack">
       <details open={marked}>
         <summary><strong>הספרים שזוהו בכל תמונה</strong></summary>
-        <p className="sub">כל ספר שזוהה מסומן במלבן עם המספר והשם שנקרא בו. ירוק: נמצא באתר במלאי. אדום: חדש או לא במלאי. ספר שזוהה בלי מיקום מופיע ברשימה עם "בלי מלבן".</p>
+        <p className="sub">כל ספר שזוהה מסומן במלבן עם המספר, שם הספר והמחבר שנקראו בו. ירוק: נמצא באתר במלאי. אדום: חדש או לא במלאי. ספר שזוהה בלי מיקום מופיע ברשימה עם "בלי מלבן".</p>
         {photos.map((p, i) => {
           const url = urls[p.name];
           const k = Math.max(p.width, p.height);
@@ -44,7 +44,7 @@ export default function ScanPhotosCheck() {
                   {p.books.flatMap((b, j) => (b.boxes ?? []).map((r, n) => {
                     const color = inStock(b) ? '#2e7d32' : '#e0413a';
                     const fs = Math.max(k / 90, Math.min(k / 45, (r[3] - r[1]) * 0.55));
-                    const label = `${j + 1}. ${b.title}`;
+                    const label = `${j + 1}. ${b.title}${b.author ? `, ${b.author}` : ''}`;
                     const lw = Math.min(r[2] - r[0], label.length * fs * 0.56 + fs);
                     return (
                       <g key={`${j}-${n}`}>
