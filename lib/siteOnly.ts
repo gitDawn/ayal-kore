@@ -25,13 +25,18 @@ export async function addSiteOnlyBooks(list: SiteOnlyBook[], evenIfInStock = fal
     rows = (await decodeSnapshot(await res.arrayBuffer())).rows;
   }
   const inStockKeys = new Set(rows.filter(inStock).map(rowKey));
+  // A book the site already has: its added copies keep its title, author, category, publisher and year.
+  const known = new Map<string, BookRow>();
+  for (const r of rows) if (inStock(r) && !known.has(rowKey(r))) known.set(rowKey(r), r);
   const added: SiteOnlyBook[] = [], skipped: SiteOnlyBook[] = [], fresh: BookRow[] = [];
   for (const b of list) {
     const title = b.title.trim(), author = b.author.trim();
     if (!title) continue;
-    const row: BookRow = [title, author, '', 0, b.category || '', b.subcategory || '', '', null];
+    let row: BookRow = [title, author, '', 0, b.category || '', b.subcategory || '', '', null];
     const k = rowKey(row);
     if (inStockKeys.has(k) && !evenIfInStock) { skipped.push(b); continue; }
+    const had = known.get(k);
+    if (had) row = [had[0], had[1], '', 0, b.category || had[4], b.subcategory || had[5], had[6], had[7]];
     inStockKeys.add(k);
     const n = Math.max(1, Math.min(50, Math.round(b.copies || 1)));
     for (let i = 0; i < n; i++) fresh.push([...row] as BookRow);
