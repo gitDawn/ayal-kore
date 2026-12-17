@@ -101,6 +101,8 @@ const BOXES_SCHEMA = {
             },
           },
         },
+        // Required, or a fast model may leave every box out.
+        required: [...SHELF_SCHEMA.properties.books.items.required, 'boxes'],
       },
     },
   },
