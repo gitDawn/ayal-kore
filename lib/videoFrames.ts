@@ -6,6 +6,7 @@ import { supabase } from './supabase';
 import type { BookHit } from './recommendations';
 import { toSmallImage } from './covers';
 import { findCornersIn } from '@/components/CoverCropper';
+import { nearWord } from './nearWord';
 
 const BUDGET = 3.8 * 1024 * 1024; // bytes sent to the server in one request
 
@@ -98,16 +99,6 @@ export interface ScanBook {
 
 const scanWords = (t: string) => t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase().split(' ').filter((w) => w.length > 1);
 
-/** Two words are the same allowing one letter of spelling difference ("לקסנס" / "לכסנס"). */
-function nearScanWord(a: string, b: string) {
-  if (a === b) return true;
-  if (a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 1) return false;
-  let i = 0;
-  while (i < a.length && a[i] === b[i]) i++;
-  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
-  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
-}
-
 /** The same book read twice: both matched to one book on the site, or the same title (a letter of spelling allowed)
  *  with no other author. A title with an extra word ("שוב עומדים בטור") is another book. */
 function sameScanBook(a: ScanBook, b: ScanBook): boolean {
@@ -115,9 +106,9 @@ function sameScanBook(a: ScanBook, b: ScanBook): boolean {
   if (ma && mb && ma.score >= 0.75 && mb.score >= 0.75) return ma.id === mb.id;
   const ta = scanWords(a.title), tb = scanWords(b.title);
   if (!ta.length || ta.length !== tb.length) return false;
-  if (!ta.every((w) => tb.some((v) => nearScanWord(w, v))) || !tb.every((w) => ta.some((v) => nearScanWord(w, v)))) return false;
+  if (!ta.every((w) => tb.some((v) => nearWord(w, v))) || !tb.every((w) => ta.some((v) => nearWord(w, v)))) return false;
   const aa = scanWords(a.author || ''), ab = scanWords(b.author || '');
-  return !aa.length || !ab.length || aa.some((w) => ab.some((v) => nearScanWord(w, v)));
+  return !aa.length || !ab.length || aa.some((w) => ab.some((v) => nearWord(w, v)));
 }
 
 /** One row per book: every sighting of the same book counts as a copy (5 sightings = 5 copies to add). */

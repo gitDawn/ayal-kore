@@ -25,9 +25,10 @@ export async function addSiteOnlyBooks(list: SiteOnlyBook[], evenIfInStock = fal
     rows = (await decodeSnapshot(await res.arrayBuffer())).rows;
   }
   const inStockKeys = new Set(rows.filter(inStock).map(rowKey));
-  // A book the site already has: its added copies keep its title, author, category, publisher and year.
+  // A book the site already has (in stock or sold out): its added copies keep its title, author, category, publisher and year.
   const known = new Map<string, BookRow>();
   for (const r of rows) if (inStock(r) && !known.has(rowKey(r))) known.set(rowKey(r), r);
+  for (const r of rows) if (!known.has(rowKey(r))) known.set(rowKey(r), r);
   const added: SiteOnlyBook[] = [], skipped: SiteOnlyBook[] = [], fresh: BookRow[] = [];
   for (const b of list) {
     const title = b.title.trim(), author = b.author.trim();

@@ -21,6 +21,7 @@ import CoverLog from '@/components/CoverLog';
 import { addSiteOnlyBooks } from '@/lib/siteOnly';
 
 type Status = 'new' | 'searching' | 'ready' | 'nomatch' | 'owned' | 'adding' | 'added' | 'failed' | 'site';
+type Group = 'site' | 'simania' | 'none' | 'unchecked';
 
 interface Row {
   key: number;
@@ -54,6 +55,13 @@ interface Row {
 }
 
 const nf = (n: number) => n.toLocaleString('he-IL');
+
+const GROUPS: { id: Group; title: string; note: string }[] = [
+  { id: 'site', title: 'ספרים שנמצאו באתר', note: 'הספרים כבר באתר (במלאי או שאזלו). השם מתוקן לשם שבאתר, והעותקים יתווספו לעותקים שכבר יש.' },
+  { id: 'simania', title: 'ספרים שנמצאו בסימניה ולא באתר', note: 'השם מתוקן לשם שבקטלוג של סימניה. הספרים יתווספו לאתר כספרים חדשים, בלי מחיר.' },
+  { id: 'none', title: 'ספרים שלא נמצאו בסימניה', note: 'לא באתר ולא בסימניה. יתווספו לאתר בשם כפי שזוהה (אפשר לתקן בשורה), בלי מחיר.' },
+  { id: 'unchecked', title: 'לא נמצאו באתר, ועוד לא נבדקו בסימניה', note: 'חברו את סימניה (שלב 3) כדי לבדוק אותם ולחלק אותם לשתי הקבוצות שלמעלה, או הוסיפו אותם לאתר עכשיו בשם כפי שזוהה, בלי מחיר.' },
+];
 let nextKey = 1;
 
 export default function SimaniaAddTab() {
@@ -135,7 +143,7 @@ export default function SimaniaAddTab() {
         site: b.matches?.[0] && b.matches[0].score >= 0.75 ? { title: b.matches[0].title, author: b.matches[0].author || '' } : null,
         include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new',
         siteInStock: !!(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].inStock),
-        siteOnly: !(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].inStock),
+        siteOnly: true,
         cover: b.cover ?? null, coverUrl: b.cover ? URL.createObjectURL(b.cover) : null, coverHq: !!b.coverHq, coverOdd: !!b.coverOdd,
         coverSource: b.coverSource ? new File([b.coverSource], 'cover.jpg', { type: b.coverSource.type || 'image/jpeg' }) : null, coverCorners: b.coverCorners ?? null,
         sourceUrl: b.coverSource ? URL.createObjectURL(b.coverSource) : null, sourceSize: b.coverSourceSize ?? null, roughCut: b.coverCut ?? null, coverPhoto: b.coverPhoto ?? null,
@@ -201,6 +209,23 @@ export default function SimaniaAddTab() {
       if (r.status === 'added') continue;
       await searchOne(rowsRef.current.find((x) => x.key === r.key) ?? r);
     }
+    mergeSameBooks();
+  }
+
+  /** Rows that come to the same book (on the site, or else on Simania) become one row, with their copies added up:
+   *  two spellings of one title are one book. Rows already added stay as they are. */
+  function mergeSameBooks() {
+    setRows((rs) => {
+      const out: Row[] = [];
+      for (const r of rs) {
+        const k = r.status === 'added' || r.status === 'site' || r.status === 'adding' ? null : sameKey(r);
+        const had = k ? out.find((o) => o.status !== 'added' && o.status !== 'site' && o.status !== 'adding' && sameKey(o) === k) : null;
+        if (!had) { out.push({ ...r }); continue; }
+        had.copies = Math.min(50, had.copies + r.copies);
+        if (!had.cover && r.cover) Object.assign(had, { cover: r.cover, coverUrl: r.coverUrl, coverHq: r.coverHq, coverOdd: r.coverOdd, coverSource: r.coverSource, coverCorners: r.coverCorners, sourceUrl: r.sourceUrl, sourceSize: r.sourceSize, roughCut: r.roughCut, coverPhoto: r.coverPhoto, keepCover: r.keepCover });
+      }
+      return out;
+    });
   }
 
   function connect() {
@@ -227,8 +252,20 @@ export default function SimaniaAddTab() {
   // Covers can be saved without Simania: under the book chosen on Simania, else the matching book on the site, else the title as recognized.
   const coverRows = rows.filter((r) => r.keepCover && r.cover && r.coverState !== 'saved' && (r.chosen || r.site || r.title.trim()));
 
+  /** The name a row is added to the site under: the site's own name for a book it has, else Simania's, else as recognized.
+   *  So a small spelling mistake in the recognized name does not make a second book. */
+  const target = (r: Row): { title: string; author: string } | null => {
+    if (r.site) return r.site;
+    const c = r.candidates.find((x) => x.bookId === r.chosen);
+    if (c) return { title: c.title, author: c.author || '' };
+    return r.title.trim() ? { title: r.title.trim(), author: r.author.trim() } : null;
+  };
+  /** Rows with the same key are the same book. */
+  const sameKey = (r: Row) => (r.site ? `site:${bookKey(r.site.title, r.site.author)}` : r.chosen ? `sim:${r.chosen}` : null);
+
   /** The title and author to save a row's cover under. */
   const coverBook = (r: Row) => {
+    if (r.status === 'site') return target(r); // added to the site's stock: under the name it was added with
     const c = r.candidates.find((x) => x.bookId === r.chosen);
     if (c) return { title: c.title, author: c.author || '' };
     if (r.site) return r.site;
@@ -273,41 +310,43 @@ export default function SimaniaAddTab() {
     } finally { setBusy(''); }
   }
 
-  // Staff choice at the end of the list: add the copies to the site also for books it has in stock already.
-  const [addExisting, setAddExisting] = useState(false);
-  function toggleAddExisting(on: boolean) {
-    setAddExisting(on);
-    setRows((rs) => rs.map((r) => (r.siteInStock && r.status !== 'site' && r.status !== 'added' && r.status !== 'adding' ? { ...r, siteOnly: on } : r)));
-  }
-  // Books to add to the site only, without a price: not added already, and not in stock on the site
-  // (unless staff ticked "הוסף למלאי גם אם הספר קיים כבר").
-  const siteOnlyRows = rows.filter((r) => r.siteOnly && (addExisting || !r.siteInStock) && r.status !== 'added' && r.status !== 'site' && r.status !== 'adding' && coverBook(r));
-  const existingRows = siteOnlyRows.filter((r) => r.siteInStock);
+  // The three groups of the list. Every book in them can be added to the stock on the site, under the
+  // closest name found: the site's own name for a book it has, else Simania's, else the name as recognized.
+  const groupOf = (r: Row): Group => (r.site ? 'site' : r.chosen ? 'simania' : r.status === 'nomatch' ? 'none' : 'unchecked');
+  const addable = (r: Row) => r.siteOnly && r.status !== 'added' && r.status !== 'site' && r.status !== 'adding' && !!target(r);
+  const groupRows = (g: Group) => rows.filter((r) => groupOf(r) === g);
   const [siteMsg, setSiteMsg] = useState('');
 
-  async function addSiteOnly() {
-    if (!siteOnlyRows.length) return;
-    const covers = siteOnlyRows.filter((r) => r.keepCover && r.cover && r.coverState !== 'saved').length;
+  /** Add the ticked books of one group to the stock on the site, without a price, with the copies in each row.
+   *  A book the site has already gets the copies added to the ones it has. */
+  async function addToSite(g: Group) {
+    const list = groupRows(g).filter(addable);
+    if (!list.length) return;
+    // One entry per book, even if two rows came to the same name.
+    const byKey = new Map<string, { title: string; author: string; copies: number }>();
+    for (const r of list) {
+      const t = target(r)!, k = bookKey(t.title, t.author);
+      const had = byKey.get(k);
+      if (had) had.copies = Math.min(50, had.copies + Math.max(1, r.copies || 1));
+      else byKey.set(k, { ...t, copies: Math.max(1, r.copies || 1) });
+    }
+    const books = [...byKey.values()];
+    const copies = books.reduce((n, b) => n + b.copies, 0);
+    const covers = list.filter((r) => r.keepCover && r.cover && r.coverState !== 'saved').length;
     const catText = hasBatchCat ? ` קטגוריה באתר: ${[cleanList(batchCats).join(', '), cleanList(batchSubs).join(', ')].filter(Boolean).join(' › ')}.` : '';
-    const copies = siteOnlyRows.reduce((n, r) => n + Math.max(1, r.copies || 1), 0);
-    const existingText = existingRows.length ? ` מתוכם ${existingRows.length} ספרים כבר במלאי באתר, והעותקים שלהם יתווספו לעותקים שכבר יש.` : '';
-    if (!window.confirm(`להוסיף לאתר ${siteOnlyRows.length} ספרים (${copies} עותקים) בלי מחיר?${existingText} באתר יופיע "לבדיקה במחסן" במקום מחיר. הם לא יתווספו לסימניה.${covers ? ` ${covers} כריכות מהצילום יישמרו.` : ''}${catText}`)) return;
-    setError(''); setSiteMsg(''); setCatMsg(''); setBusy('מוסיף ספרים לאתר…');
-    const list = [...siteOnlyRows];
+    const what = g === 'site' ? 'ספרים שכבר יש באתר: העותקים יתווספו לעותקים שכבר יש.' : 'ספרים חדשים באתר, בלי מחיר: במקום מחיר יופיע "לבדיקה במחסן".';
+    if (!window.confirm(`להוסיף למלאי באתר ${books.length} ספרים (${copies} עותקים)? ${what} לסימניה לא יתווסף כלום.${covers ? ` ${covers} כריכות מהצילום יישמרו.` : ''}${catText}`)) return;
+    setError(''); setSiteMsg(''); setCatMsg(''); setBusy('מוסיף ספרים למלאי באתר…');
     try {
-      const { added, skipped } = await addSiteOnlyBooks(list.map((r) => ({ ...coverBook(r)!, copies: Math.max(1, r.copies || 1) })), addExisting);
+      const { added } = await addSiteOnlyBooks(books, true);
       const addedKeys = new Set(added.map((b) => bookKey(b.title, b.author)));
-      const done = list.filter((r) => { const c = coverBook(r)!; return addedKeys.has(bookKey(c.title, c.author)); });
-      for (const r of list) {
-        const c = coverBook(r)!;
-        if (addedKeys.has(bookKey(c.title, c.author))) update(r.key, { status: 'site', siteOnly: false, include: false });
-        else update(r.key, { siteInStock: true, siteOnly: false });
-      }
+      const done = list.filter((r) => { const t = target(r)!; return addedKeys.has(bookKey(t.title, t.author)); });
+      for (const r of done) update(r.key, { status: 'site', siteOnly: false, include: false });
       const withCover = done.filter((r) => r.keepCover && r.cover && r.coverState !== 'saved');
       if (withCover.length) { setBusy('שומר כריכות באתר…'); await saveCovers(withCover); }
       if (hasBatchCat && done.length) { setBusy('שומר קטגוריה באתר…'); await saveBatchCategories(done); }
       const addedCopies = added.reduce((n, b) => n + Math.max(1, b.copies || 1), 0);
-      setSiteMsg(`נוספו לאתר ${nf(added.length)} ספרים בלי מחיר (${nf(addedCopies)} עותקים).${skipped.length ? ` ${nf(skipped.length)} כבר היו במלאי באתר ולא נוספו שוב.` : ''}`);
+      setSiteMsg(`נוספו למלאי באתר ${nf(added.length)} ספרים (${nf(addedCopies)} עותקים).`);
     } catch {
       setError('ההוספה לאתר לא הצליחה. נסו שוב.');
     } finally { setBusy(''); }
@@ -346,6 +385,112 @@ export default function SimaniaAddTab() {
   function addManual() {
     setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, site: null, include: true, siteInStock: false, siteOnly: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, coverPhoto: null, keepCover: false, coverState: '' }]);
   }
+
+  const renderRow = (r: Row) => {
+    const c = r.candidates.find((x) => x.bookId === r.chosen) ?? null;
+    const locked = r.status === 'added' || r.status === 'adding';
+    const t = target(r);
+    return (
+      <li key={r.key} className={`add-row s-${r.status}${r.include ? '' : ' off'}`}>
+        <div className="add-picks">
+          <label className="add-include">
+            <input type="checkbox" checked={r.include} disabled={locked || r.status === 'site' || !r.chosen || r.status === 'owned'}
+              onChange={(e) => update(r.key, { include: e.target.checked })} />
+            <span>הוספה לסימניה</span>
+          </label>
+          {r.status !== 'added' && r.status !== 'site' && (
+            <label className="add-include">
+              <input type="checkbox" checked={r.siteOnly} disabled={locked}
+                onChange={(e) => update(r.key, { siteOnly: e.target.checked })} />
+              <span>הוספה למלאי באתר</span>
+            </label>
+          )}
+        </div>
+        <div className="add-coverbox">
+          {r.coverUrl
+            ? <button type="button" className="add-cover" disabled={r.coverState === 'saving'}
+                onClick={() => (r.coverSource ? setEditing(r.key) : setZoom({ url: r.coverUrl!, name: `הכריכה שנחתכה: ${r.title || 'ספר'}` }))}
+                aria-label={r.coverSource ? `תיקון פינות הכריכה${r.title ? ` של ${r.title}` : ''}` : `הגדלת הכריכה שנחתכה מהצילום${r.title ? ` של ${r.title}` : ''}`}
+                title={r.coverSource ? 'לחיצה לבדיקה ולתיקון של פינות הכריכה' : undefined}>
+                {r.sourceUrl && r.sourceSize && (r.coverCorners?.length === 4 || r.roughCut?.length === 4) ? (() => {
+                  // The wider cut, with the corners that were found (yellow), or the rough cut when none were (dashed red).
+                  const [W, H] = r.sourceSize!, k = Math.max(W, H);
+                  const pts = (r.coverCorners?.length === 4 ? r.coverCorners : r.roughCut)!;
+                  const found = r.coverCorners?.length === 4;
+                  return (
+                    <svg className="add-corners" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" role="img"
+                      aria-label={found ? 'הצילום עם פינות הכריכה שנמצאו' : 'הצילום עם החיתוך הגס, בלי פינות'}>
+                      <image href={r.sourceUrl!} x="0" y="0" width={W} height={H} />
+                      <polygon points={pts.map((p) => `${p.x * W},${p.y * H}`).join(' ')} fill="none"
+                        stroke={found ? '#f5c518' : '#e0413a'} strokeWidth={k / 70} strokeLinejoin="round"
+                        strokeDasharray={found ? undefined : `${k / 25} ${k / 40}`} />
+                      {found && pts.map((p, i) => (
+                        <circle key={i} cx={p.x * W} cy={p.y * H} r={k / 30} fill="#f5c518" stroke="#fff" strokeWidth={k / 150} />
+                      ))}
+                    </svg>
+                  );
+                })() : <img src={r.coverUrl} alt="כריכה מהצילום" />}
+              </button>
+            : <div className="add-cover"><span>אין כריכה מהצילום</span></div>}
+          {r.cover && (
+            r.coverState === 'saved' ? <span className="add-cover-note ok">הכריכה נשמרה באתר ✓</span>
+              : <label className="add-cover-note"><input type="checkbox" checked={r.keepCover} disabled={r.coverState === 'saving'}
+                  onChange={(e) => update(r.key, { keepCover: e.target.checked })} /> שמירת הכריכה באתר</label>
+          )}
+          {r.coverState === 'failed' && <span className="add-cover-note err">השמירה נכשלה</span>}
+          {r.coverSource && !r.coverCorners && r.coverState !== 'saved' && <span className="add-cover-note err">לא נמצאו פינות. לחצו לסימון</span>}
+          {r.coverOdd && r.coverState !== 'saved' && <span className="add-cover-note err">ייתכן שהכריכה לא נחתכה נכון. לחצו עליה כדי לתקן את הפינות</span>}
+        </div>
+        <div className="add-body">
+          <div className="add-found">
+            <input value={r.title} placeholder="שם הספר" disabled={locked} onChange={(e) => update(r.key, { title: e.target.value })} />
+            <input value={r.author} placeholder="מחבר" disabled={locked} onChange={(e) => update(r.key, { author: e.target.value })} />
+            <button className="btn ghost" type="button" disabled={!connected || locked || !r.title.trim()} onClick={() => searchOne(r)}>חיפוש בסימניה</button>
+          </div>
+          {r.candidates.length > 0 && (
+            <select value={r.chosen ?? ''} disabled={locked} onChange={(e) => choose(r, e.target.value ? Number(e.target.value) : null)}>
+              {r.candidates.map((x) => (
+                <option key={x.bookId} value={x.bookId}>
+                  {x.title}{x.author ? ` · ${x.author}` : ''}{x.year ? ` · ${x.year}` : ''}{x.publisher ? ` · ${x.publisher}` : ''}{x.owned ? ' (כבר במלאי)' : ''}
+                </option>
+              ))}
+              <option value="">אף אחד מאלה</option>
+            </select>
+          )}
+          <div className="add-tags">
+            <label className="stag add-copies">
+              עותקים
+              <input type="number" min={1} max={50} inputMode="numeric" value={r.copies} disabled={locked}
+                onChange={(e) => update(r.key, { copies: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })} aria-label="מספר עותקים" />
+            </label>
+            {r.inSite && <span className="stag">כבר באתר: {r.inSite}</span>}
+            {t && r.status !== 'site' && (t.title !== r.title.trim() || t.author !== r.author.trim()) && (
+              <span className="stag">יתווסף לאתר בשם: {t.title}{t.author ? `, ${t.author}` : ''}</span>
+            )}
+            {r.status === 'searching' && <span className="stag">מחפש בסימניה…</span>}
+            {r.status === 'nomatch' && <span className="stag stag-יקר">לא נמצא בקטלוג של סימניה</span>}
+            {r.status === 'owned' && <span className="stag stag-מבוקש">כבר במלאי בסימניה</span>}
+            {r.status === 'added' && <span className="stag stag-זול">נוסף לסימניה ✓</span>}
+            {r.status === 'site' && <span className="stag stag-זול">נוסף למלאי באתר ✓</span>}
+            {r.status === 'failed' && <span className="stag stag-יקר">{r.error || 'נכשל'}</span>}
+            {c && (c.avg != null || c.min != null) && (
+              <span className="stag">מחיר שוק: {c.min ?? '?'}–{c.max ?? '?'} ₪{c.sellers ? `, ${c.sellers} מוכרים` : ''}</span>
+            )}
+          </div>
+        </div>
+        <div className="add-sale">
+          <select value={r.condition} disabled={locked} onChange={(e) => update(r.key, { condition: Number(e.target.value) })} aria-label="מצב">
+            {CONDITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          <label className="add-price">
+            <input type="number" min={1} inputMode="numeric" value={r.price} disabled={locked}
+              onChange={(e) => update(r.key, { price: e.target.value, priceNote: 'מחיר שהוזן ידנית' })} aria-label="מחיר" /> ₪
+          </label>
+          {r.priceNote && <span className="add-price-note">{r.priceNote}</span>}
+        </div>
+      </li>
+    );
+  };
 
   return (
     <>
@@ -407,111 +552,27 @@ export default function SimaniaAddTab() {
               </select>
             </label>
           </div>
-          {!connected && <p className="msg info" style={{ margin: 0 }}>כדי למצוא את הספרים בקטלוג של סימניה ולקבל הצעת מחיר, חברו את סימניה (שלב 3). כדי לשמור רק את הכריכות באתר, אין צורך בסימניה: לחצו על &quot;שמירת כריכות באתר בלבד&quot; למטה.</p>}
+          {!connected && <p className="msg info" style={{ margin: 0 }}>כדי לחלק את הספרים שלא נמצאו באתר לספרים שיש בסימניה ולספרים שאין בה, ולתקן את השמות לפי סימניה, חברו את סימניה (שלב 3). אפשר גם להוסיף אותם לאתר בלי סימניה, בשם כפי שזוהה.</p>}
 
-          <ul className="add-list">
-            {rows.map((r) => {
-              const c = r.candidates.find((x) => x.bookId === r.chosen) ?? null;
-              const locked = r.status === 'added' || r.status === 'adding';
-              return (
-                <li key={r.key} className={`add-row s-${r.status}${r.include ? '' : ' off'}`}>
-                  <div className="add-picks">
-                    <label className="add-include">
-                      <input type="checkbox" checked={r.include} disabled={locked || r.status === 'site' || !r.chosen || r.status === 'owned'}
-                        onChange={(e) => update(r.key, { include: e.target.checked })} />
-                      <span>הוספה לסימניה</span>
-                    </label>
-                    {(!r.siteInStock || addExisting) && r.status !== 'added' && r.status !== 'site' && (
-                      <label className="add-include">
-                        <input type="checkbox" checked={r.siteOnly} disabled={locked}
-                          onChange={(e) => update(r.key, { siteOnly: e.target.checked })} />
-                        <span>{r.siteInStock ? 'עוד עותקים לאתר' : 'לאתר בלי מחיר'}</span>
-                      </label>
-                    )}
-                  </div>
-                  <div className="add-coverbox">
-                    {r.coverUrl
-                      ? <button type="button" className="add-cover" disabled={r.coverState === 'saving'}
-                          onClick={() => (r.coverSource ? setEditing(r.key) : setZoom({ url: r.coverUrl!, name: `הכריכה שנחתכה: ${r.title || 'ספר'}` }))}
-                          aria-label={r.coverSource ? `תיקון פינות הכריכה${r.title ? ` של ${r.title}` : ''}` : `הגדלת הכריכה שנחתכה מהצילום${r.title ? ` של ${r.title}` : ''}`}
-                          title={r.coverSource ? 'לחיצה לבדיקה ולתיקון של פינות הכריכה' : undefined}>
-                          {r.sourceUrl && r.sourceSize && (r.coverCorners?.length === 4 || r.roughCut?.length === 4) ? (() => {
-                            // The wider cut, with the corners that were found (yellow), or the rough cut when none were (dashed red).
-                            const [W, H] = r.sourceSize!, k = Math.max(W, H);
-                            const pts = (r.coverCorners?.length === 4 ? r.coverCorners : r.roughCut)!;
-                            const found = r.coverCorners?.length === 4;
-                            return (
-                              <svg className="add-corners" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" role="img"
-                                aria-label={found ? 'הצילום עם פינות הכריכה שנמצאו' : 'הצילום עם החיתוך הגס, בלי פינות'}>
-                                <image href={r.sourceUrl!} x="0" y="0" width={W} height={H} />
-                                <polygon points={pts.map((p) => `${p.x * W},${p.y * H}`).join(' ')} fill="none"
-                                  stroke={found ? '#f5c518' : '#e0413a'} strokeWidth={k / 70} strokeLinejoin="round"
-                                  strokeDasharray={found ? undefined : `${k / 25} ${k / 40}`} />
-                                {found && pts.map((p, i) => (
-                                  <circle key={i} cx={p.x * W} cy={p.y * H} r={k / 30} fill="#f5c518" stroke="#fff" strokeWidth={k / 150} />
-                                ))}
-                              </svg>
-                            );
-                          })() : <img src={r.coverUrl} alt="כריכה מהצילום" />}
-                        </button>
-                      : <div className="add-cover"><span>אין כריכה מהצילום</span></div>}
-                    {r.cover && (
-                      r.coverState === 'saved' ? <span className="add-cover-note ok">הכריכה נשמרה באתר ✓</span>
-                        : <label className="add-cover-note"><input type="checkbox" checked={r.keepCover} disabled={r.coverState === 'saving'}
-                            onChange={(e) => update(r.key, { keepCover: e.target.checked })} /> שמירת הכריכה באתר</label>
-                    )}
-                    {r.coverState === 'failed' && <span className="add-cover-note err">השמירה נכשלה</span>}
-                    {r.coverSource && !r.coverCorners && r.coverState !== 'saved' && <span className="add-cover-note err">לא נמצאו פינות. לחצו לסימון</span>}
-                    {r.coverOdd && r.coverState !== 'saved' && <span className="add-cover-note err">ייתכן שהכריכה לא נחתכה נכון. לחצו עליה כדי לתקן את הפינות</span>}
-                  </div>
-                  <div className="add-body">
-                    <div className="add-found">
-                      <input value={r.title} placeholder="שם הספר" disabled={locked} onChange={(e) => update(r.key, { title: e.target.value })} />
-                      <input value={r.author} placeholder="מחבר" disabled={locked} onChange={(e) => update(r.key, { author: e.target.value })} />
-                      <button className="btn ghost" type="button" disabled={!connected || locked || !r.title.trim()} onClick={() => searchOne(r)}>חיפוש בסימניה</button>
-                    </div>
-                    {r.candidates.length > 0 && (
-                      <select value={r.chosen ?? ''} disabled={locked} onChange={(e) => choose(r, e.target.value ? Number(e.target.value) : null)}>
-                        {r.candidates.map((x) => (
-                          <option key={x.bookId} value={x.bookId}>
-                            {x.title}{x.author ? ` · ${x.author}` : ''}{x.year ? ` · ${x.year}` : ''}{x.publisher ? ` · ${x.publisher}` : ''}{x.owned ? ' (כבר במלאי)' : ''}
-                          </option>
-                        ))}
-                        <option value="">אף אחד מאלה</option>
-                      </select>
-                    )}
-                    <div className="add-tags">
-                      <label className="stag add-copies">
-                        עותקים
-                        <input type="number" min={1} max={50} inputMode="numeric" value={r.copies} disabled={locked}
-                          onChange={(e) => update(r.key, { copies: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })} aria-label="מספר עותקים" />
-                      </label>
-                      {r.inSite && <span className="stag">כבר באתר: {r.inSite}</span>}
-                      {r.status === 'searching' && <span className="stag">מחפש בסימניה…</span>}
-                      {r.status === 'nomatch' && <span className="stag stag-יקר">לא נמצא בקטלוג של סימניה</span>}
-                      {r.status === 'owned' && <span className="stag stag-מבוקש">כבר במלאי בסימניה</span>}
-                      {r.status === 'added' && <span className="stag stag-זול">נוסף לסימניה ✓</span>}
-                      {r.status === 'site' && <span className="stag stag-זול">נוסף לאתר בלי מחיר ✓</span>}
-                      {r.status === 'failed' && <span className="stag stag-יקר">{r.error || 'נכשל'}</span>}
-                      {c && (c.avg != null || c.min != null) && (
-                        <span className="stag">מחיר שוק: {c.min ?? '?'}–{c.max ?? '?'} ₪{c.sellers ? `, ${c.sellers} מוכרים` : ''}</span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="add-sale">
-                    <select value={r.condition} disabled={locked} onChange={(e) => update(r.key, { condition: Number(e.target.value) })} aria-label="מצב">
-                      {CONDITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                    </select>
-                    <label className="add-price">
-                      <input type="number" min={1} inputMode="numeric" value={r.price} disabled={locked}
-                        onChange={(e) => update(r.key, { price: e.target.value, priceNote: 'מחיר שהוזן ידנית' })} aria-label="מחיר" /> ₪
-                    </label>
-                    {r.priceNote && <span className="add-price-note">{r.priceNote}</span>}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          {GROUPS.filter((g) => groupRows(g.id).length > 0).map((g) => {
+            const list = groupRows(g.id);
+            const toAdd = list.filter(addable);
+            const copies = toAdd.reduce((n, r) => n + Math.max(1, r.copies || 1), 0);
+            return (
+              <div key={g.id} className="stack" style={{ gap: 8 }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>{g.title} ({nf(list.length)})</h3>
+                  <p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>{g.note}</p>
+                </div>
+                <ul className="add-list">{list.map(renderRow)}</ul>
+                <div>
+                  <button className="btn dark" type="button" disabled={!toAdd.length || !!busy} onClick={() => addToSite(g.id)}>
+                    הוספה למלאי באתר ({nf(toAdd.length)} ספרים, {nf(copies)} עותקים)
+                  </button>
+                </div>
+              </div>
+            );
+          })}
 
           <div className="batch-cat">
             <b>קטגוריה באתר לספרים בסבב הזה (לא חובה)</b>
@@ -527,23 +588,13 @@ export default function SimaniaAddTab() {
             <button className="btn" type="button" disabled={!coverRows.length || !!busy} onClick={saveCoversOnly}>
               שמירת כריכות באתר בלבד ({nf(coverRows.length)})
             </button>
-            <button className="btn ghost" type="button" disabled={!siteOnlyRows.length || !!busy} onClick={addSiteOnly}
-              title="הספרים יופיעו באתר כזמינים, עם &quot;לבדיקה במחסן&quot; במקום מחיר. בלי סימניה.">
-              הוספה לאתר בלבד, בלי מחיר ({nf(siteOnlyRows.length)})
-            </button>
             <button className="btn ghost" type="button" disabled={!!busy} onClick={addManual}>+ ספר שלא זוהה</button>
             {missingPrice > 0 && <span className="muted" style={{ fontSize: 13 }}>ל־{missingPrice} ספרים חסר מחיר, והם לא יתווספו עד שיהיה.</span>}
           </div>
 
-          <label className="add-include" style={{ alignSelf: 'flex-start' }}>
-            <input type="checkbox" checked={addExisting} disabled={!!busy} onChange={(e) => toggleAddExisting(e.target.checked)} />
-            <span>הוסף למלאי גם אם הספר קיים כבר</span>
-          </label>
-
           <ul className="muted" style={{ fontSize: 13, margin: 0, paddingInlineStart: 18 }}>
             <li><b>הוספה לסימניה:</b> עותק אחד מכל ספר שמסומן &quot;הוספה לסימניה&quot;, עם המחיר והמצב שבשורה. באתר הוא יופיע אחרי עדכון מסימניה.</li>
-            <li><b>הוספה לאתר בלבד, בלי מחיר:</b> מכל ספר שמסומן &quot;לאתר בלי מחיר&quot; נוסף לאתר מספר העותקים שבשורה. במקום מחיר יופיע &quot;לבדיקה במחסן&quot;. לסימניה לא נוסף כלום.</li>
-            <li><b>ספר שכבר במלאי באתר:</b> מדולג, אלא אם מסמנים &quot;הוסף למלאי גם אם הספר קיים כבר&quot;. אז העותקים שבשורה מתווספים לעותקים שכבר יש באתר.</li>
+            <li><b>הוספה למלאי באתר (בכל קבוצה):</b> מכל ספר שמסומן &quot;הוספה למלאי באתר&quot; נוסף לאתר מספר העותקים שבשורה, בשם הקרוב ביותר שנמצא: השם באתר, ואם אין, השם בסימניה. ספר שכבר יש באתר מקבל עוד עותקים. ספר חדש מופיע עם &quot;לבדיקה במחסן&quot; במקום מחיר. לסימניה לא נוסף כלום.</li>
             <li><b>שמירת כריכות באתר בלבד:</b> שומר רק את הכריכות שסומנו, בלי להוסיף ספרים למלאי.</li>
           </ul>
 
