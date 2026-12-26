@@ -426,6 +426,7 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
           const px = (q: Rect, v: number[]) => [q[0] + (v[1] / 1000) * q[2], q[1] + (v[0] / 1000) * q[3], q[0] + (v[3] / 1000) * q[2], q[1] + (v[2] / 1000) * q[3]].map(Math.round);
           const box = r && b.cover_box?.length === 4 ? px(r, b.cover_box) : null;
           const boxes = (b.boxes ?? []).filter((x) => rects[x.image] && x.box?.length === 4).map((x) => px(rects[x.image], x.box));
+          const perCopy = boxes.length > 0; // boxes the model gave for each copy (not the cover box alone)
           if (!boxes.length && box) boxes.push(box);
           // The same copy given twice (in the whole photo and in a close-up) keeps one box.
           const iou = (p: number[], q: number[]) => {
@@ -435,8 +436,9 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
             return (w * h) / (a(p) + a(q) - w * h);
           };
           for (let i = boxes.length - 1; i > 0; i--) if (boxes.slice(0, i).some((q) => iou(q, boxes[i]) > 0.5)) boxes.splice(i, 1);
-          // Each box is one copy on the photo: never fewer copies than boxes (the list's copies field follows).
-          b.copies = Math.max(b.copies || 1, boxes.length);
+          // Each box is one copy on the photo, so the copies are the number of boxes (the list's copies field follows).
+          // The model's own copies number is used only when it gave no box for each copy.
+          b.copies = perCopy ? boxes.length : Math.max(b.copies || 1, boxes.length);
           const m = b.matches?.[0];
           return { title: b.title, author: b.author || '', copies: b.copies, box, boxes, match: m ? { title: m.title, author: m.author || '', score: m.score, inStock: m.inStock } : null };
         }),
