@@ -6,12 +6,14 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 
-interface Call { at: string; model: string; think: string; ms: number; status: number | null; ok: boolean; books?: number; error?: string; timeout?: boolean }
-interface Entry { id: string; at: string; mode: string; photos: number; ms: number; ok: boolean; error?: string; model?: string; books?: number; fallback?: boolean; calls: Call[] }
+interface Call { at: string; model: string; think: string; ms: number; status: number | null; ok: boolean; books?: number; error?: string; timeout?: boolean; version?: string; inTok?: number; outTok?: number; thinkTok?: number; totalTok?: number; usd?: number }
+interface Entry { id: string; at: string; mode: string; photos: number; ms: number; ok: boolean; error?: string; model?: string; books?: number; fallback?: boolean; tokens?: number; usd?: number; calls: Call[] }
 
 const BUCKET = 'imports';
 const time = (iso: string) => new Date(iso).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const secs = (ms: number) => `${Math.round(ms / 100) / 10} שנ׳`;
+const n = (x: number) => x.toLocaleString('en-US');
+const cents = (usd: number) => `${(usd * 100).toFixed(usd < 0.1 ? 2 : 1)}¢`;
 const MODES: Record<string, string> = { background: 'ברקע, מודל חזק', fast: 'מהיר', video: 'סרטון' };
 
 /** What Google answered, in plain words. */
@@ -55,6 +57,15 @@ export default function ScanLog() {
   const all = (rows ?? []).flatMap((r) => r.calls);
   const count = (label: string) => all.filter((c) => answer(c) === label).length;
   const ok = all.filter((c) => c.ok).length;
+  const priced = all.filter((c) => c.usd !== undefined);
+  const usd = priced.reduce((t, c) => t + (c.usd || 0), 0);
+  const tokens = all.reduce((t, c) => t + (c.totalTok || 0), 0);
+  // Cost of one answered photo, by the model that answered (only answers that carry Google's token count).
+  const byModel = new Map<string, { k: number; usd: number; tok: number }>();
+  for (const c of all) if (c.ok && c.totalTok) {
+    const key = c.version || c.model, v = byModel.get(key) || { k: 0, usd: 0, tok: 0 };
+    v.k++; v.usd += c.usd || 0; v.tok += c.totalTok; byModel.set(key, v);
+  }
 
   return (
     <section className="panel stack">
@@ -72,12 +83,28 @@ export default function ScanLog() {
           {' '}{count('אין תשובה עד מגבלת הזמן')} בלי תשובה, {count('בוטל, כי בקשה אחרת כבר ענתה')} בוטלו כי בקשה אחרת ענתה.
         </p>
       )}
+      {tokens > 0 && (
+        <div className="stack" style={{ gap: 4 }}>
+          <p style={{ margin: 0 }}>
+            צריכה: <span dir="ltr">{n(tokens)}</span> אסימונים, עלות משוערת <span dir="ltr">{cents(usd)}</span> לפי מחירון המפתח בתשלום (במפתח החינמי לא משלמים).
+          </p>
+          <ul style={{ margin: 0, paddingInlineStart: 20 }}>
+            {[...byModel].map(([m, v]) => (
+              <li key={m}>
+                <span dir="ltr">{m}</span>: ממוצע לתשובה <span dir="ltr">{n(Math.round(v.tok / v.k))}</span> אסימונים
+                {v.usd > 0 ? <>, <span dir="ltr">{cents(v.usd / v.k)}</span></> : ', מחיר לא ידוע'} ({v.k} תשובות)
+              </li>
+            ))}
+          </ul>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>בקשה שבוטלה או נקטעה לא מחזירה ספירה, ולכן לא נכללת. ייתכן שגוגל גובה גם עליה.</p>
+        </div>
+      )}
       {rows && rows.length > 0 && (
         <div style={{ overflowX: 'auto' }}>
           <table className="scan-log" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
             <thead>
               <tr style={{ textAlign: 'start' }}>
-                <th>מתי</th><th>סוג</th><th>תוצאה</th><th>זמן</th><th>בקשות</th><th />
+                <th>מתי</th><th>סוג</th><th>תוצאה</th><th>זמן</th><th>בקשות</th><th>עלות</th><th />
               </tr>
             </thead>
             <tbody>
@@ -89,16 +116,24 @@ export default function ScanLog() {
                     <td>{r.ok ? `${r.books ?? 0} ספרים${r.fallback ? ', במודל המהיר כגיבוי' : ''}` : `נכשלה (${r.error === 'busy' ? 'גוגל עמוס או לא ענה' : r.error})`}</td>
                     <td>{secs(r.ms)}</td>
                     <td>{r.calls.length}</td>
+                    <td dir="ltr">{r.usd ? cents(r.usd) : r.tokens ? '?' : ''}</td>
                     <td><button className="btn ghost" type="button" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? 'הסתרה' : 'פירוט'}</button></td>
                   </tr>
                   {open === r.id && (
                     <tr>
-                      <td colSpan={6}>
+                      <td colSpan={7}>
                         <ol style={{ margin: '4px 0 8px', paddingInlineStart: 20 }}>
                           {r.calls.map((c, i) => (
                             <li key={i}>
                               {time(c.at)} · <span dir="ltr">{c.model}</span> · {secs(c.ms)} · {answer(c)}
                               {c.status ? <> · קוד {c.status}</> : null}
+                              {c.totalTok ? (
+                                <div className="muted" style={{ fontSize: 12 }}>
+                                  {c.version && c.version !== c.model ? <>ענה <span dir="ltr">{c.version}</span> · </> : null}
+                                  אסימונים: נשלחו <span dir="ltr">{n(c.inTok || 0)}</span>, תשובה <span dir="ltr">{n(c.outTok || 0)}</span>, חשיבה <span dir="ltr">{n(c.thinkTok || 0)}</span>
+                                  {c.usd !== undefined ? <> · <span dir="ltr">{cents(c.usd)}</span></> : null}
+                                </div>
+                              ) : null}
                               {c.error && !c.ok ? <div className="muted" dir="ltr" style={{ fontSize: 12 }}>{c.error}</div> : null}
                             </li>
                           ))}

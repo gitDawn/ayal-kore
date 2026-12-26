@@ -169,8 +169,38 @@ async function askCorners(key: string, image: File): Promise<{ corners: number[]
 }
 
 /** One request to Gemini, for the staff's log of Google's answers (no pictures, no key). */
-interface Call { at: string; model: string; think: string; ms: number; status: number | null; ok: boolean; books?: number; error?: string; timeout?: boolean; }
+interface Call {
+  at: string; model: string; think: string; ms: number; status: number | null; ok: boolean; books?: number; error?: string; timeout?: boolean;
+  /** What Google says it used: the model version that answered, and the tokens it counted (pictures and text sent, answer, thinking). */
+  version?: string; inTok?: number; outTok?: number; thinkTok?: number; totalTok?: number;
+  /** Estimated cost in US dollars at the paid tier's list price, when the model's price is known. */
+  usd?: number;
+}
 type Calls = Call[];
+
+// Paid tier list prices, US dollars per million tokens (input: pictures and text; output: answer and thinking).
+// From Google's price page on Dec 26, 2026; the 3.6 and 3.8 Flash prices double on Jan 1, 2027.
+// gemini-3.5-flash is not on that page; its price is from its launch (May 2026).
+function price(model: string, at: string): [number, number] | null {
+  const m = model.replace(/^models\//, '');
+  if (/^gemini-3\.(6|8)-flash(?!-lite)/.test(m)) return at < '2027-01-01' ? [0.75, 3.75] : [1.5, 7.5];
+  if (/^gemini-3\.5-flash-lite/.test(m)) return [0.3, 2.5];
+  if (/^gemini-3\.5-flash(?!-lite)/.test(m)) return [1.5, 9];
+  return null;
+}
+
+/** Record the tokens Google counted for one answer, and its estimated cost. */
+function usage(call: Call, data: { usageMetadata?: Record<string, number>; modelVersion?: string } | null) {
+  const u = data?.usageMetadata;
+  if (data?.modelVersion) call.version = data.modelVersion;
+  if (!u) return;
+  call.inTok = u.promptTokenCount ?? 0;
+  call.outTok = u.candidatesTokenCount ?? 0;
+  call.thinkTok = u.thoughtsTokenCount ?? 0;
+  call.totalTok = u.totalTokenCount ?? call.inTok + call.outTok + call.thinkTok;
+  const p = price(call.version || call.model, call.at);
+  if (p) call.usd = Math.round(((call.inTok * p[0] + (call.outTok + call.thinkTok) * p[1]) / 1e6) * 1e6) / 1e6;
+}
 
 interface Found { title: string; author?: string; featured: boolean; source?: string; copies?: number; cover_image?: number; cover_box?: number[]; boxes?: { image: number; box: number[] }[]; }
 
@@ -222,6 +252,7 @@ async function askGemini(key: string, parts: unknown[], schema: unknown = SCHEMA
       });
       call.status = res.status;
       const data = await res.json().catch(() => null);
+      usage(call, data);
       if (!res.ok) {
         last = data?.error?.message || `Gemini ${res.status}`;
         call.error = `${data?.error?.status || ''} ${last}`.trim().slice(0, 1200);
@@ -261,6 +292,7 @@ async function callModel(key: string, model: string, parts: unknown[], schema: u
     });
     call.status = res.status;
     const data = await res.json().catch(() => null);
+    usage(call, data);
     if (!res.ok) {
       const msg = data?.error?.message || `Gemini ${res.status}`;
       call.error = `${data?.error?.status || ''} ${msg}`.trim().slice(0, 1200);
@@ -591,7 +623,10 @@ export async function POST(req: Request) {
   /** One line in the log for this scan: the outcome and every request to Gemini. */
   const logEntry = (mode: string, calls: Calls, t0: number, body: { model?: string; books?: unknown[]; trace?: string[]; error?: string }) => ({
     mode, photos: nFrames, ms: Date.now() - t0, ok: !body.error, error: body.error, model: body.model, books: body.books?.length,
-    fallback: !!body.trace?.some((t) => t.startsWith('fallback')), calls,
+    fallback: !!body.trace?.some((t) => t.startsWith('fallback')),
+    tokens: calls.reduce((n, c) => n + (c.totalTok || 0), 0),
+    usd: Math.round(calls.reduce((n, c) => n + (c.usd || 0), 0) * 1e6) / 1e6,
+    calls,
   });
 
   if (background) {
