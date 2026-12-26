@@ -168,6 +168,10 @@ async function askCorners(key: string, image: File): Promise<{ corners: number[]
   throw new Error(/abort|demand|overload|unavailable|quota|rate/i.test(last) || !last ? 'busy' : last);
 }
 
+/** One request to Gemini, for the staff's log of Google's answers (no pictures, no key). */
+interface Call { at: string; model: string; think: string; ms: number; status: number | null; ok: boolean; books?: number; error?: string; timeout?: boolean; }
+type Calls = Call[];
+
 interface Found { title: string; author?: string; featured: boolean; source?: string; copies?: number; cover_image?: number; cover_box?: number[]; boxes?: { image: number; box: number[] }[]; }
 
 async function isStaff(token: string): Promise<boolean> {
@@ -188,7 +192,7 @@ const DEADLINE_MS = 52_000;
 // Staff timing tests may ask for one model and thinking level (from this list only).
 const TEST_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
 
-async function askGemini(key: string, parts: unknown[], schema: unknown = SCHEMA, opts: { model?: string; think?: string; deadlineMs?: number } = {}): Promise<{ model: string; books: Found[] }> {
+async function askGemini(key: string, parts: unknown[], schema: unknown = SCHEMA, opts: { model?: string; think?: string; deadlineMs?: number } = {}, calls?: Calls): Promise<{ model: string; books: Found[] }> {
   const models = [opts.model, process.env.GEMINI_MODEL, 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest']
     .filter((m, i, a): m is string => !!m && a.indexOf(m) === i);
   const until = Date.now() + (opts.deadlineMs ?? DEADLINE_MS);
@@ -201,55 +205,82 @@ async function askGemini(key: string, parts: unknown[], schema: unknown = SCHEMA
     if (left < 5_000) break;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), left);
+    const t0 = Date.now();
+    const call: Call = { at: new Date().toISOString(), model, think: 'default', ms: 0, status: null, ok: false };
+    calls?.push(call);
     try {
       const generationConfig: Record<string, unknown> = { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.1 };
       // Reading titles needs little reasoning; keeping it low makes the answer much faster.
       // 'off' and 'default' send no thinking setting, so the model thinks as much as it normally does.
       if (think && opts.think !== 'off' && opts.think !== 'default') generationConfig.thinkingConfig = { thinkingLevel: opts.think || 'low' };
+      call.think = String((generationConfig.thinkingConfig as { thinkingLevel?: string } | undefined)?.thinkingLevel || 'default');
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST',
         signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig }),
       });
+      call.status = res.status;
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         last = data?.error?.message || `Gemini ${res.status}`;
+        call.error = `${data?.error?.status || ''} ${last}`.trim().slice(0, 300);
         if ([404, 429, 500, 503].includes(res.status) || /thinking|no longer available|not found|not supported/i.test(last)) continue; // try again or the next model
         throw new Error(last);
       }
       const text: string = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || '';
       const parsed = JSON.parse(text || '{"books":[]}') as { books?: Found[] };
-      return { model, books: (parsed.books || []).filter((b) => b && b.title && b.title.trim()) };
+      const books = (parsed.books || []).filter((b) => b && b.title && b.title.trim());
+      call.ok = true;
+      call.books = books.length;
+      return { model, books };
     } catch (e) {
-      if ((e as Error).name === 'AbortError') { last = 'timeout'; break; }
+      if ((e as Error).name === 'AbortError') { last = 'timeout'; call.timeout = true; call.error ||= 'no answer before the time limit'; break; }
+      call.error ||= String((e as Error).message).slice(0, 300);
       throw e;
     } finally {
       clearTimeout(timer);
+      call.ms = Date.now() - t0;
     }
   }
   throw new Error(last === 'timeout' || /demand|overload|unavailable|quota|rate/i.test(last) ? 'busy' : last || 'no model');
 }
 
 /** One request to one model. `think` null means no thinking setting. Throws on failure or when `signal` aborts. */
-async function callModel(key: string, model: string, parts: unknown[], schema: unknown, think: string | null, signal: AbortSignal): Promise<{ model: string; books: Found[] }> {
+async function callModel(key: string, model: string, parts: unknown[], schema: unknown, think: string | null, signal: AbortSignal, calls?: Calls): Promise<{ model: string; books: Found[] }> {
   const generationConfig: Record<string, unknown> = { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.1 };
   if (think) generationConfig.thinkingConfig = { thinkingLevel: think };
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: 'POST', signal,
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig }),
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    const msg = data?.error?.message || `Gemini ${res.status}`;
-    // A model that does not take this thinking setting: ask again without it.
-    if (think && /thinking/i.test(msg)) return callModel(key, model, parts, schema, null, signal);
-    throw new Error(msg);
+  const t0 = Date.now();
+  const call: Call = { at: new Date().toISOString(), model, think: think || 'default', ms: 0, status: null, ok: false };
+  calls?.push(call);
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', signal,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig }),
+    });
+    call.status = res.status;
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = data?.error?.message || `Gemini ${res.status}`;
+      call.error = `${data?.error?.status || ''} ${msg}`.trim().slice(0, 300);
+      // A model that does not take this thinking setting: ask again without it.
+      if (think && /thinking/i.test(msg)) return callModel(key, model, parts, schema, null, signal, calls);
+      throw new Error(msg);
+    }
+    const text: string = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || '';
+    const parsed = JSON.parse(text || '{"books":[]}') as { books?: Found[] };
+    const books = (parsed.books || []).filter((b) => b && b.title && b.title.trim());
+    call.ok = true;
+    call.books = books.length;
+    return { model, books };
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') { call.timeout = true; call.error ||= 'no answer before the time limit'; }
+    else call.error ||= String((e as Error).message).slice(0, 300);
+    throw e;
+  } finally {
+    call.ms = Date.now() - t0;
   }
-  const text: string = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || '';
-  const parsed = JSON.parse(text || '{"books":[]}') as { books?: Found[] };
-  return { model, books: (parsed.books || []).filter((b) => b && b.title && b.title.trim()) };
 }
 
 /** How alike two titles are, by shared words (0 to 1). Two readings of one cover often differ by a letter or a word. */
@@ -305,7 +336,7 @@ const SHELF_MODELS: [string, string][] = [
   ['gemini-3.5-flash-lite', 'minimal'], ['gemini-3.5-flash', 'minimal'],
 ];
 
-async function askShelf(key: string, parts: unknown[], schema: unknown, trace: string[] = []): Promise<{ model: string; books: Found[] }> {
+async function askShelf(key: string, parts: unknown[], schema: unknown, trace: string[] = [], calls?: Calls): Promise<{ model: string; books: Found[] }> {
   const t0 = Date.now(), until = t0 + DEADLINE_MS;
   const ctrls: AbortController[] = [];
   const answers: { model: string; books: Found[] }[] = [];
@@ -320,7 +351,7 @@ async function askShelf(key: string, parts: unknown[], schema: unknown, trace: s
         const timer = setTimeout(() => ctrl.abort(), Math.min(15_000, until - Date.now()));
         const s0 = Date.now() - t0;
         try {
-          const r = await callModel(key, model, parts, schema, think, ctrl.signal);
+          const r = await callModel(key, model, parts, schema, think, ctrl.signal, calls);
           answers.push(r);
           trace.push(`${model} ${s0}-${Date.now() - t0}ms ok ${r.books.length}`);
           return;
@@ -357,7 +388,7 @@ async function askShelf(key: string, parts: unknown[], schema: unknown, trace: s
  * hangs. So each request is cut off after 2 minutes, a second request starts if the first has not answered after
  * 45 seconds, and the first answer is used. If the strong model gives no answer within 3.5 minutes, the fast models read the photo.
  */
-async function askStrong(key: string, parts: unknown[], schema: unknown, trace: string[], model: string, think: string | null): Promise<{ model: string; books: Found[] }> {
+async function askStrong(key: string, parts: unknown[], schema: unknown, trace: string[], model: string, think: string | null, calls?: Calls): Promise<{ model: string; books: Found[] }> {
   const t0 = Date.now(), until = t0 + 210_000;
   const ctrls: AbortController[] = [];
   let answer: { model: string; books: Found[] } | null = null, running = 0;
@@ -370,7 +401,7 @@ async function askStrong(key: string, parts: unknown[], schema: unknown, trace: 
         const timer = setTimeout(() => ctrl.abort(), Math.min(120_000, until - Date.now()));
         const s0 = Date.now() - t0;
         try {
-          const r = await callModel(key, model, parts, schema, think, ctrl.signal);
+          const r = await callModel(key, model, parts, schema, think, ctrl.signal, calls);
           if (!answer) answer = r;
           trace.push(`${model} ${s0}-${Date.now() - t0}ms ok ${r.books.length}`);
           return;
@@ -397,7 +428,7 @@ async function askStrong(key: string, parts: unknown[], schema: unknown, trace: 
   }
   if (answer) return answer;
   trace.push(`fallback ${Date.now() - t0}ms`);
-  return askShelf(key, parts, schema, trace);
+  return askShelf(key, parts, schema, trace, calls);
 }
 
 const words = (s: string) => norm(s).split(' ').filter((w) => w.length > 1);
@@ -461,6 +492,22 @@ async function saveJob(token: string, id: string, body: unknown, done = false) {
   if (!res.ok) throw new Error(`save ${res.status}`);
 }
 
+// The log of Google's answers: one file per scan in the private imports bucket (staff only), a folder per day.
+const LOG_BUCKET = 'imports';
+
+/** Save one scan's log: when, how, and every request to Gemini with its answer status. Never the pictures or the key. */
+async function saveLog(token: string, id: string, entry: Record<string, unknown>) {
+  const now = new Date();
+  const path = `scan-log/${now.toISOString().slice(0, 10)}/${now.toISOString().slice(11, 19).replace(/:/g, '')}-${id}.json`;
+  try {
+    await fetch(`${SUPABASE_URL}/storage/v1/object/${LOG_BUCKET}/${path}`, {
+      method: 'POST',
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, at: now.toISOString(), ...entry }),
+    });
+  } catch { /* the log never stops a scan */ }
+}
+
 /** The page asks whether a background scan is done: { pending: true } until its answer is saved. */
 export async function GET(req: Request) {
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
@@ -509,12 +556,12 @@ export async function POST(req: Request) {
   const nFrames = frames.length, withAudio = audio instanceof File && audio.size > 0;
 
   /** Read the books, match them to the stock. Throws on failure. */
-  const scan = async (opts: { model?: string; think?: string; deadlineMs?: number; strong?: boolean }, fast: boolean) => {
+  const scan = async (opts: { model?: string; think?: string; deadlineMs?: number; strong?: boolean }, fast: boolean, calls: Calls) => {
     const t0 = Date.now();
     const trace: string[] = [];
     const schema = shelf ? (withBoxes ? BOXES_SCHEMA : SHELF_SCHEMA) : SCHEMA;
-    const [found, c] = await Promise.all([opts.strong && opts.model ? askStrong(key, parts, schema, trace, opts.model, opts.think === 'default' || opts.think === 'off' ? null : opts.think || null)
-      : fast && shelf && !opts.model ? askShelf(key, parts, schema, trace) : askGemini(key, parts, schema, opts), getCatalog().finally(() => trace.push(`catalog ${Date.now() - t0}ms`))]);
+    const [found, c] = await Promise.all([opts.strong && opts.model ? askStrong(key, parts, schema, trace, opts.model, opts.think === 'default' || opts.think === 'off' ? null : opts.think || null, calls)
+      : fast && shelf && !opts.model ? askShelf(key, parts, schema, trace, calls) : askGemini(key, parts, schema, opts, calls), getCatalog().finally(() => trace.push(`catalog ${Date.now() - t0}ms`))]);
     if (!c) throw new Error('catalog');
     const okBox = (x: { image?: unknown; box?: unknown }) => typeof x?.image === 'number' && x.image >= 0 && x.image < nFrames
       && Array.isArray(x.box) && x.box.length === 4 && x.box.every((v) => typeof v === 'number' && v >= 0 && v <= 1000)
@@ -533,20 +580,33 @@ export async function POST(req: Request) {
     // If it cannot, the scan runs the quick way instead, within this request.
     try { await saveJob(token, id, { pending: true, started: new Date().toISOString() }); } catch { background = false; }
   }
+  /** One line in the log for this scan: the outcome and every request to Gemini. */
+  const logEntry = (mode: string, calls: Calls, t0: number, body: { model?: string; books?: unknown[]; trace?: string[]; error?: string }) => ({
+    mode, photos: nFrames, ms: Date.now() - t0, ok: !body.error, error: body.error, model: body.model, books: body.books?.length,
+    fallback: !!body.trace?.some((t) => t.startsWith('fallback')), calls,
+  });
+
   if (background) {
     const opts = { model: TEST_MODELS.includes(testModel) ? testModel : 'gemini-3.5-flash', think: testThink ?? 'default', deadlineMs: 270_000, strong: true };
     after(async () => {
-      let body: unknown;
-      try { body = await scan(opts, false); }
+      const calls: Calls = [], t0 = Date.now();
+      let body: { model?: string; books?: unknown[]; trace?: string[]; error?: string };
+      try { body = await scan(opts, false, calls); }
       catch (e) { body = { error: (e as Error).message || 'failed' }; }
       try { await saveJob(token, id, body, true); } catch { /* the page stops waiting after a while */ }
+      await saveLog(token, id, logEntry('background', calls, t0, body));
     });
     return Response.json({ job: id });
   }
 
-  try {
-    return Response.json(await scan({ model: TEST_MODELS.includes(testModel) ? testModel : undefined, think: testThink }, true));
-  } catch (e) {
-    return Response.json({ error: (e as Error).message || 'failed' }, { status: e instanceof Error && e.message === 'catalog' ? 503 : 502 });
+  const calls: Calls = [], t0 = Date.now();
+  let body: { model?: string; books?: unknown[]; trace?: string[]; error?: string };
+  let status = 200;
+  try { body = await scan({ model: TEST_MODELS.includes(testModel) ? testModel : undefined, think: testThink }, true, calls); }
+  catch (e) {
+    body = { error: (e as Error).message || 'failed' };
+    status = e instanceof Error && e.message === 'catalog' ? 503 : 502;
   }
+  after(() => saveLog(token, id, logEntry(shelf ? 'fast' : 'video', calls, t0, body)));
+  return Response.json(body, { status });
 }
