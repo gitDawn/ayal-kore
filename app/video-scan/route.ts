@@ -352,6 +352,54 @@ async function askShelf(key: string, parts: unknown[], schema: unknown, trace: s
   throw new Error(!last || /abort|demand|overload|unavailable|quota|rate|timeout/i.test(last) ? 'busy' : last);
 }
 
+/**
+ * Background scan with the stronger model. One answer usually takes 30 to 60 seconds, but now and then a request
+ * hangs. So each request is cut off after 2 minutes, a second request starts if the first has not answered after
+ * 45 seconds, and the first answer is used. If the strong model gives no answer within 3.5 minutes, the fast models read the photo.
+ */
+async function askStrong(key: string, parts: unknown[], schema: unknown, trace: string[], model: string, think: string | null): Promise<{ model: string; books: Found[] }> {
+  const t0 = Date.now(), until = t0 + 210_000;
+  const ctrls: AbortController[] = [];
+  let answer: { model: string; books: Found[] } | null = null, running = 0;
+  const worker = async () => {
+    running++;
+    try {
+      for (let n = 0; !answer && until - Date.now() > 10_000; n++) {
+        const ctrl = new AbortController();
+        ctrls.push(ctrl);
+        const timer = setTimeout(() => ctrl.abort(), Math.min(120_000, until - Date.now()));
+        const s0 = Date.now() - t0;
+        try {
+          const r = await callModel(key, model, parts, schema, think, ctrl.signal);
+          if (!answer) answer = r;
+          trace.push(`${model} ${s0}-${Date.now() - t0}ms ok ${r.books.length}`);
+          return;
+        } catch (e) {
+          const msg = (e as Error).name === 'AbortError' ? 'timeout' : (e as Error).message;
+          trace.push(`${model} ${s0}-${Date.now() - t0}ms ${/demand/i.test(msg) ? 'busy' : msg.slice(0, 60)}`);
+          if (!answer) await sleep(Math.min(2_000 * (n + 1), 8_000));
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    } finally {
+      running--;
+    }
+  };
+  try {
+    void worker();
+    const second = Date.now() + 45_000;
+    while (!answer && running > 0 && Date.now() < second) await sleep(250);
+    if (!answer && Date.now() < until - 10_000) void worker();
+    while (!answer && running > 0) await sleep(250);
+  } finally {
+    ctrls.forEach((c) => c.abort());
+  }
+  if (answer) return answer;
+  trace.push(`fallback ${Date.now() - t0}ms`);
+  return askShelf(key, parts, schema, trace);
+}
+
 const words = (s: string) => norm(s).split(' ').filter((w) => w.length > 1);
 
 /** True when the two authors share a name word; null when either author is missing. */
@@ -461,11 +509,12 @@ export async function POST(req: Request) {
   const nFrames = frames.length, withAudio = audio instanceof File && audio.size > 0;
 
   /** Read the books, match them to the stock. Throws on failure. */
-  const scan = async (opts: { model?: string; think?: string; deadlineMs?: number }, fast: boolean) => {
+  const scan = async (opts: { model?: string; think?: string; deadlineMs?: number; strong?: boolean }, fast: boolean) => {
     const t0 = Date.now();
     const trace: string[] = [];
     const schema = shelf ? (withBoxes ? BOXES_SCHEMA : SHELF_SCHEMA) : SCHEMA;
-    const [found, c] = await Promise.all([fast && shelf && !opts.model ? askShelf(key, parts, schema, trace) : askGemini(key, parts, schema, opts), getCatalog().finally(() => trace.push(`catalog ${Date.now() - t0}ms`))]);
+    const [found, c] = await Promise.all([opts.strong && opts.model ? askStrong(key, parts, schema, trace, opts.model, opts.think === 'default' || opts.think === 'off' ? null : opts.think || null)
+      : fast && shelf && !opts.model ? askShelf(key, parts, schema, trace) : askGemini(key, parts, schema, opts), getCatalog().finally(() => trace.push(`catalog ${Date.now() - t0}ms`))]);
     if (!c) throw new Error('catalog');
     const okBox = (x: { image?: unknown; box?: unknown }) => typeof x?.image === 'number' && x.image >= 0 && x.image < nFrames
       && Array.isArray(x.box) && x.box.length === 4 && x.box.every((v) => typeof v === 'number' && v >= 0 && v <= 1000)
@@ -485,7 +534,7 @@ export async function POST(req: Request) {
     try { await saveJob(token, id, { pending: true, started: new Date().toISOString() }); } catch { background = false; }
   }
   if (background) {
-    const opts = { model: TEST_MODELS.includes(testModel) ? testModel : 'gemini-3.5-flash', think: testThink ?? 'default', deadlineMs: 270_000 };
+    const opts = { model: TEST_MODELS.includes(testModel) ? testModel : 'gemini-3.5-flash', think: testThink ?? 'default', deadlineMs: 270_000, strong: true };
     after(async () => {
       let body: unknown;
       try { body = await scan(opts, false); }
