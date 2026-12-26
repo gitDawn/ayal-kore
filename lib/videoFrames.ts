@@ -446,7 +446,7 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
   };
   let done = 0;
   const results: ScanResult[] = new Array(files.length);
-  const report = () => onProgress(`מזהה ספרים בתמונות: ${done} מתוך ${files.length} הושלמו (בדרך כלל כמה שניות לכל תמונה)`);
+  const report = () => onProgress(`מזהה ספרים בתמונות: ${done} מתוך ${files.length} הושלמו (${wantFast() ? 'בדרך כלל כמה שניות' : 'המודל החזק, בדרך כלל דקה עד שתיים'} לכל תמונה)`);
   report();
   let next = 0;
   let failure: Error | null = null;
@@ -458,7 +458,8 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
       done++; report();
     }
   };
-  await Promise.all([worker(), worker()]);
+  // The background scans take longer each, so more of them run at a time.
+  await Promise.all(Array.from({ length: wantFast() ? 2 : 4 }, () => worker()));
   const ok = results.filter(Boolean);
   if (!ok.length) throw failure ?? new Error('הזיהוי לא הצליח.');
   const photos = ok.flatMap((r) => r.photos ?? []);
@@ -467,20 +468,49 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
   return { model: ok[0].model, frames: ok.reduce((a, r) => a + r.frames, 0), audio: false, books: mergeScanBooks(ok.flatMap((r) => r.books)), photos };
 }
 
+/** The quick model, answering within the request, instead of the stronger one in the background: ?fast=1 in the page address. */
+function wantFast() {
+  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fast') === '1';
+}
+
+const BACKGROUND_WAIT_MS = 330_000; // how long the page waits for a background scan before giving up
+
+/** Send the pictures to be read. By default the stronger model reads them in the background, and the page
+ *  asks every few seconds whether the answer is ready (so a slow, careful answer is not cut off). */
 async function sendScan(form: FormData, onProgress: (text: string) => void): Promise<ScanResult> {
   onProgress('שולח ל-Gemini ומזהה ספרים…');
-  const { data } = await supabase().auth.getSession();
+  const token = async () => (await supabase().auth.getSession()).data.session?.access_token ?? '';
+  const background = !wantFast() && form.get('mode') !== 'corners';
+  if (background) form.append('async', '1');
   const res = await fetch('/video-scan', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}` },
+    headers: { Authorization: `Bearer ${await token()}` },
     body: form,
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    if (json.error === 'missing key') throw new Error('עדיין לא הוגדר מפתח של Gemini בהגדרות של Codata.');
-    if (json.error === 'not staff') throw new Error('צריך להיות מחובר כצוות.');
-    if (json.error === 'busy' || res.status === 504) throw new Error('Gemini עמוס או איטי כרגע. נסו שוב בעוד כמה דקות.');
-    throw new Error(`הזיהוי לא הצליח: ${json.error || res.status}`);
+  let json = await res.json().catch(() => ({}));
+  if (res.ok && json.job) {
+    const t0 = Date.now();
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 3_000));
+      const s = Math.round((Date.now() - t0) / 1000);
+      onProgress(`המודל החזק קורא את הספרים ברקע (${s} שניות עד עכשיו, בדרך כלל דקה עד שתיים)…`);
+      if (Date.now() - t0 > BACKGROUND_WAIT_MS) throw new Error('הזיהוי ברקע לא הסתיים בזמן. נסו שוב, או השתמשו במודל המהיר: הוסיפו ?fast=1 לכתובת הדף.');
+      const r = await fetch(`/video-scan?job=${encodeURIComponent(json.job)}`, { headers: { Authorization: `Bearer ${await token()}` }, cache: 'no-store' });
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j || j.pending) continue; // not ready yet (or a passing network error)
+      json = j;
+      break;
+    }
+    if (json.error) return failed(json.error, 502);
+    return json as ScanResult;
   }
+  if (!res.ok) return failed(json.error, res.status);
   return json as ScanResult;
+}
+
+function failed(error: string | undefined, status: number): never {
+  if (error === 'missing key') throw new Error('עדיין לא הוגדר מפתח של Gemini בהגדרות של Codata.');
+  if (error === 'not staff') throw new Error('צריך להיות מחובר כצוות.');
+  if (error === 'busy' || status === 504) throw new Error('Gemini עמוס או איטי כרגע. נסו שוב בעוד כמה דקות.');
+  throw new Error(`הזיהוי לא הצליח: ${error || status}`);
 }

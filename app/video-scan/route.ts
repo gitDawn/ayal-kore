@@ -2,11 +2,13 @@
 // The browser sends frames (JPEG) and, when it can, the sound (WAV) as form data.
 import { getCatalog, type Book, type Catalog } from '@/lib/server-catalog';
 import { norm } from '@/lib/inventory';
-import { SUPABASE_KEY, SUPABASE_URL } from '@/lib/supabase';
+import { BUCKET, SUPABASE_KEY, SUPABASE_URL } from '@/lib/supabase';
 import { nearWord, pairedHits } from '@/lib/nearWord';
+import { after } from 'next/server';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+// A background scan keeps working after the answer is sent, up to this long.
+export const maxDuration = 300;
 
 const PROMPT = `These are frames, in order, from a short video filmed in a second-hand bookstore in Israel, and possibly its sound track.
 Find every book that the video shows or talks about and whose title you can actually read or hear.
@@ -186,10 +188,10 @@ const DEADLINE_MS = 52_000;
 // Staff timing tests may ask for one model and thinking level (from this list only).
 const TEST_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
 
-async function askGemini(key: string, parts: unknown[], schema: unknown = SCHEMA, opts: { model?: string; think?: string } = {}): Promise<{ model: string; books: Found[] }> {
+async function askGemini(key: string, parts: unknown[], schema: unknown = SCHEMA, opts: { model?: string; think?: string; deadlineMs?: number } = {}): Promise<{ model: string; books: Found[] }> {
   const models = [opts.model, process.env.GEMINI_MODEL, 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest']
     .filter((m, i, a): m is string => !!m && a.indexOf(m) === i);
-  const until = Date.now() + DEADLINE_MS;
+  const until = Date.now() + (opts.deadlineMs ?? DEADLINE_MS);
   let last = '';
   const attempts = models.flatMap((m) => [{ model: m, think: true }, { model: m, think: false }]);
   for (let i = 0; i < attempts.length; i++) {
@@ -202,7 +204,8 @@ async function askGemini(key: string, parts: unknown[], schema: unknown = SCHEMA
     try {
       const generationConfig: Record<string, unknown> = { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.1 };
       // Reading titles needs little reasoning; keeping it low makes the answer much faster.
-      if (think && opts.think !== 'off') generationConfig.thinkingConfig = { thinkingLevel: opts.think || 'low' };
+      // 'off' and 'default' send no thinking setting, so the model thinks as much as it normally does.
+      if (think && opts.think !== 'off' && opts.think !== 'default') generationConfig.thinkingConfig = { thinkingLevel: opts.think || 'low' };
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST',
         signal: ctrl.signal,
@@ -394,6 +397,38 @@ function match(c: Catalog, title: string, author?: string) {
   }));
 }
 
+// ── Background scans: the answer is saved as a file in storage, and the page asks for it until it is there ──
+
+const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// Two files, each written once (staff may add files there, not change them): a note when the scan starts, and its answer.
+const jobPath = (id: string, done = false) => `scan-jobs/${id}${done ? '-done' : ''}.json`;
+
+/** Save a background scan's answer, as the staff member who asked (storage lets staff write there). */
+async function saveJob(token: string, id: string, body: unknown, done = false) {
+  const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${jobPath(id, done)}`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'cache-control': 'no-cache' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`save ${res.status}`);
+}
+
+/** The page asks whether a background scan is done: { pending: true } until its answer is saved. */
+export async function GET(req: Request) {
+  const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!(await isStaff(token))) return Response.json({ error: 'not staff' }, { status: 403 });
+  const id = new URL(req.url).searchParams.get('job') || '';
+  if (!JOB_ID.test(id)) return Response.json({ error: 'bad job' }, { status: 400 });
+  let res = await fetch(`${SUPABASE_URL}/storage/v1/object/authenticated/${BUCKET}/${jobPath(id, true)}`, {
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` }, cache: 'no-store',
+  });
+  // The bucket is public: when staff may not read it the signed-in way, read the public file (a fresh address each time, so no stale copy).
+  if (!res.ok) res = await fetch(`${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${jobPath(id, true)}?t=${Date.now()}`, { cache: 'no-store' });
+  if (!res.ok) return Response.json({ pending: true }, { headers: { 'Cache-Control': 'no-store' } });
+  const body = await res.json().catch(() => null);
+  return Response.json(body ?? { pending: true }, { headers: { 'Cache-Control': 'no-store' } });
+}
+
 export async function POST(req: Request) {
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!(await isStaff(token))) return Response.json({ error: 'not staff' }, { status: 403 });
@@ -421,23 +456,48 @@ export async function POST(req: Request) {
   for (const f of frames) parts.push({ inlineData: { mimeType: 'image/jpeg', data: await toBase64(f) } });
   if (audio instanceof File && audio.size > 0) parts.push({ inlineData: { mimeType: 'audio/wav', data: await toBase64(audio) } });
 
-  const t0 = Date.now();
   const testModel = String(form.get('model') || '');
-  const opts = {
-    model: TEST_MODELS.includes(testModel) ? testModel : undefined,
-    think: ['minimal', 'low', 'off'].includes(String(form.get('think'))) ? String(form.get('think')) : undefined,
-  };
-  const trace: string[] = [];
-  try {
-    const [found, c] = await Promise.all([shelf && !opts.model ? askShelf(key, parts, withBoxes ? BOXES_SCHEMA : SHELF_SCHEMA, trace) : askGemini(key, parts, shelf ? (withBoxes ? BOXES_SCHEMA : SHELF_SCHEMA) : SCHEMA, opts), getCatalog().finally(() => trace.push(`catalog ${Date.now() - t0}ms`))]);
-    if (!c) return Response.json({ error: 'catalog' }, { status: 503 });
-    const okBox = (x: { image?: unknown; box?: unknown }) => typeof x?.image === 'number' && x.image >= 0 && x.image < frames.length
+  const testThink = ['minimal', 'low', 'off', 'default'].includes(String(form.get('think'))) ? String(form.get('think')) : undefined;
+  const nFrames = frames.length, withAudio = audio instanceof File && audio.size > 0;
+
+  /** Read the books, match them to the stock. Throws on failure. */
+  const scan = async (opts: { model?: string; think?: string; deadlineMs?: number }, fast: boolean) => {
+    const t0 = Date.now();
+    const trace: string[] = [];
+    const schema = shelf ? (withBoxes ? BOXES_SCHEMA : SHELF_SCHEMA) : SCHEMA;
+    const [found, c] = await Promise.all([fast && shelf && !opts.model ? askShelf(key, parts, schema, trace) : askGemini(key, parts, schema, opts), getCatalog().finally(() => trace.push(`catalog ${Date.now() - t0}ms`))]);
+    if (!c) throw new Error('catalog');
+    const okBox = (x: { image?: unknown; box?: unknown }) => typeof x?.image === 'number' && x.image >= 0 && x.image < nFrames
       && Array.isArray(x.box) && x.box.length === 4 && x.box.every((v) => typeof v === 'number' && v >= 0 && v <= 1000)
       && x.box[2] > x.box[0] && x.box[3] > x.box[1];
     const books = found.books.map((f) => ({ ...f, ...(f.boxes ? { boxes: f.boxes.filter(okBox) } : {}), matches: match(c, f.title, f.author) }));
     books.sort((x, y) => Number(y.featured) - Number(x.featured));
-    return Response.json({ model: found.model, frames: frames.length, audio: audio instanceof File && audio.size > 0, ms: Date.now() - t0, trace, books });
+    return { model: found.model, frames: nFrames, audio: withAudio, ms: Date.now() - t0, trace, books };
+  };
+
+  // Background scan: the stronger model with its normal thinking, without the request's time limit.
+  // The answer comes at once with a job number; the page asks for the result until it is saved.
+  let background = form.get('async') === '1';
+  const id = crypto.randomUUID();
+  if (background) {
+    // A first note that the scan is under way, which also checks that the answer can be saved.
+    // If it cannot, the scan runs the quick way instead, within this request.
+    try { await saveJob(token, id, { pending: true, started: new Date().toISOString() }); } catch { background = false; }
+  }
+  if (background) {
+    const opts = { model: TEST_MODELS.includes(testModel) ? testModel : 'gemini-3.5-flash', think: testThink ?? 'default', deadlineMs: 270_000 };
+    after(async () => {
+      let body: unknown;
+      try { body = await scan(opts, false); }
+      catch (e) { body = { error: (e as Error).message || 'failed' }; }
+      try { await saveJob(token, id, body, true); } catch { /* the page stops waiting after a while */ }
+    });
+    return Response.json({ job: id });
+  }
+
+  try {
+    return Response.json(await scan({ model: TEST_MODELS.includes(testModel) ? testModel : undefined, think: testThink }, true));
   } catch (e) {
-    return Response.json({ error: (e as Error).message || 'failed', ms: Date.now() - t0, trace }, { status: 502 });
+    return Response.json({ error: (e as Error).message || 'failed' }, { status: e instanceof Error && e.message === 'catalog' ? 503 : 502 });
   }
 }
