@@ -20,7 +20,7 @@ function answer(c: Call): string {
   if (c.timeout) return 'אין תשובה עד מגבלת הזמן';
   if (c.status === 503 || /overload|high demand|unavailable/i.test(c.error || '')) return 'עומס אצל גוגל';
   if (c.status === 429 || /quota|rate|exhausted/i.test(c.error || '')) return 'מכסה נגמרה';
-  if (/abort/i.test(c.error || '')) return 'בוטל, כי בקשה אחרת כבר ענתה';
+  if (/cancel/i.test(c.error || '')) return 'בוטל, כי בקשה אחרת כבר ענתה';
   return 'שגיאה';
 }
 

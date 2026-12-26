@@ -275,8 +275,16 @@ async function callModel(key: string, model: string, parts: unknown[], schema: u
     call.books = books.length;
     return { model, books };
   } catch (e) {
-    if ((e as Error).name === 'AbortError') { call.timeout = true; call.error ||= 'no answer before the time limit'; }
-    else call.error ||= String((e as Error).message).slice(0, 300);
+    if (signal.aborted) {
+      // Cut off by its own time limit (no answer), or cancelled because another request already answered.
+      const cancelled = signal.reason === 'cancelled';
+      call.timeout = !cancelled;
+      call.error ||= cancelled ? 'cancelled: another request answered first' : 'no answer before the time limit';
+      const a = new Error(cancelled ? 'cancelled' : 'timeout');
+      a.name = 'AbortError';
+      throw a;
+    }
+    call.error ||= String((e as Error).message).slice(0, 300);
     throw e;
   } finally {
     call.ms = Date.now() - t0;
@@ -378,7 +386,7 @@ async function askShelf(key: string, parts: unknown[], schema: unknown, trace: s
       return { model: answers[0].model, books: mergeFound(answers.map((x) => x.books)) };
     }
   } finally {
-    ctrls.forEach((c) => c.abort());
+    ctrls.forEach((c) => c.abort('cancelled'));
   }
   throw new Error(!last || /abort|demand|overload|unavailable|quota|rate|timeout/i.test(last) ? 'busy' : last);
 }
@@ -424,7 +432,7 @@ async function askStrong(key: string, parts: unknown[], schema: unknown, trace: 
     if (!answer && Date.now() < until - 10_000) void worker();
     while (!answer && running > 0) await sleep(250);
   } finally {
-    ctrls.forEach((c) => c.abort());
+    ctrls.forEach((c) => c.abort('cancelled'));
   }
   if (answer) return answer;
   trace.push(`fallback ${Date.now() - t0}ms`);
