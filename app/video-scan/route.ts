@@ -224,7 +224,7 @@ async function askGemini(key: string, parts: unknown[], schema: unknown = SCHEMA
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         last = data?.error?.message || `Gemini ${res.status}`;
-        call.error = `${data?.error?.status || ''} ${last}`.trim().slice(0, 300);
+        call.error = `${data?.error?.status || ''} ${last}`.trim().slice(0, 1200);
         if ([404, 429, 500, 503].includes(res.status) || /thinking|no longer available|not found|not supported/i.test(last)) continue; // try again or the next model
         throw new Error(last);
       }
@@ -236,7 +236,7 @@ async function askGemini(key: string, parts: unknown[], schema: unknown = SCHEMA
       return { model, books };
     } catch (e) {
       if ((e as Error).name === 'AbortError') { last = 'timeout'; call.timeout = true; call.error ||= 'no answer before the time limit'; break; }
-      call.error ||= String((e as Error).message).slice(0, 300);
+      call.error ||= String((e as Error).message).slice(0, 1200);
       throw e;
     } finally {
       clearTimeout(timer);
@@ -263,7 +263,7 @@ async function callModel(key: string, model: string, parts: unknown[], schema: u
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       const msg = data?.error?.message || `Gemini ${res.status}`;
-      call.error = `${data?.error?.status || ''} ${msg}`.trim().slice(0, 300);
+      call.error = `${data?.error?.status || ''} ${msg}`.trim().slice(0, 1200);
       // A model that does not take this thinking setting: ask again without it.
       if (think && /thinking/i.test(msg)) return callModel(key, model, parts, schema, null, signal, calls);
       throw new Error(msg);
@@ -284,7 +284,7 @@ async function callModel(key: string, model: string, parts: unknown[], schema: u
       a.name = 'AbortError';
       throw a;
     }
-    call.error ||= String((e as Error).message).slice(0, 300);
+    call.error ||= String((e as Error).message).slice(0, 1200);
     throw e;
   } finally {
     call.ms = Date.now() - t0;
