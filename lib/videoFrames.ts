@@ -87,7 +87,7 @@ export interface ScanBook {
   title: string; author?: string; featured: boolean; source?: string; copies?: number; matches: ScanMatch[];
   cover_image?: number; cover_box?: number[];                 // where Gemini saw the front cover (shelf mode)
   boxes?: { image: number; box: number[] }[];                 // where each copy is (spine or cover), when asked for
-  condition?: number; worn_copies?: number;                    // Simania's level (1 to 3) when a copy looks clearly worn, and how many do
+  condition?: number; worn_copies?: number;                    // Simania's level: 1 to 3 when a copy looks clearly worn (and how many do), 5 when all look brand new
   cover?: Blob; coverHq?: boolean; coverArea?: number;        // that cover, cut from the staff's own photo or video
   coverOdd?: boolean;                                          // the cut looks wrong (likely two books, or part of one)
   coverSource?: Blob;                                          // a wider cut around the cover, to fix the corners by hand
@@ -129,9 +129,13 @@ export function mergeScanBooks(books: ScanBook[]): ScanBook[] {
     if (!had) { out.push({ ...b, copies: b.copies || 1 }); continue; }
     had.copies = (had.copies || 1) + (b.copies || 1);
     if (!had.author && b.author) had.author = b.author;
-    if (typeof b.condition === 'number') {
-      if (typeof had.condition !== 'number' || b.condition < had.condition) had.condition = b.condition;
-      had.worn_copies = (had.worn_copies || 0) + (b.worn_copies || 1);
+    {
+      // The worst reading wins. A missing condition means like new (4), so brand new (5) stays only when every photo says so.
+      const lvl = (x: ScanBook) => (typeof x.condition === 'number' ? x.condition : 4);
+      const worst = Math.min(lvl(had), lvl(b));
+      if (typeof b.condition === 'number' && b.condition < 4) had.worn_copies = (had.worn_copies || 0) + (b.worn_copies || 1);
+      had.condition = worst === 4 ? undefined : worst;
+      if (worst >= 4) had.worn_copies = undefined;
     }
     if (b.featured) had.featured = true;
     if ((b.matches?.[0]?.score ?? 0) > (had.matches?.[0]?.score ?? 0)) had.matches = b.matches;

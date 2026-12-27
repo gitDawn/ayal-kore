@@ -36,7 +36,7 @@ interface Row {
   candidates: CatalogBook[];
   chosen: number | null;          // bookId on Simania
   condition: number;
-  conditionNote: string;          // why the condition differs from the default (the photo looked worn)
+  conditionNote: string;          // why the condition differs from the default (the photo looked worn, or brand new)
   price: string;
   priceNote: string;              // how the suggested price was set
   status: Status;
@@ -143,10 +143,12 @@ export default function SimaniaAddTab() {
         inSite: b.matches?.[0] && b.matches[0].score >= 0.75 ? `${b.matches[0].title}${b.matches[0].inStock ? '' : ' (לא במלאי)'}` : null,
         site: b.matches?.[0] && b.matches[0].score >= 0.75 ? { title: b.matches[0].title, author: b.matches[0].author || '' } : null,
         include: true, candidates: [], chosen: null,
-        // The default condition, unless the photo showed a copy clearly worse than it.
-        condition: typeof b.condition === 'number' && b.condition < condition ? b.condition : condition,
-        conditionNote: typeof b.condition === 'number' && b.condition < condition
-          ? `לפי התמונה${(b.copies || 1) > 1 ? `: ${Math.min(b.worn_copies || 1, b.copies || 1)} מתוך ${b.copies} עותקים נראים בלויים` : ''}` : '',
+        // The default condition, unless the photo showed a copy clearly worse than it, or every copy brand new.
+        condition: typeof b.condition === 'number' && b.condition !== condition ? b.condition : condition,
+        conditionNote: typeof b.condition === 'number' && b.condition !== condition
+          ? (b.condition === 5
+            ? `לפי התמונה${(b.copies || 1) > 1 ? `: כל ${b.copies} העותקים נראים חדשים לגמרי` : ': נראה חדש לגמרי'}`
+            : `לפי התמונה${(b.copies || 1) > 1 ? `: ${Math.min(b.worn_copies || 1, b.copies || 1)} מתוך ${b.copies} עותקים נראים בלויים` : ''}`) : '',
         price: '', priceNote: '', status: 'new',
         siteInStock: !!(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].inStock),
         siteOnly: true,
@@ -228,7 +230,8 @@ export default function SimaniaAddTab() {
         const had = k ? out.find((o) => o.status !== 'added' && o.status !== 'site' && o.status !== 'adding' && sameKey(o) === k) : null;
         if (!had) { out.push({ ...r }); continue; }
         had.copies = Math.min(50, had.copies + r.copies);
-        if (r.conditionNote && r.condition < had.condition) Object.assign(had, { condition: r.condition, conditionNote: r.conditionNote });
+        // The worst condition wins, so "brand new" stays only when every merged row says so.
+        if (r.condition < had.condition) Object.assign(had, { condition: r.condition, conditionNote: r.conditionNote });
         if (!had.cover && r.cover) Object.assign(had, { cover: r.cover, coverUrl: r.coverUrl, coverHq: r.coverHq, coverOdd: r.coverOdd, coverSource: r.coverSource, coverCorners: r.coverCorners, sourceUrl: r.sourceUrl, sourceSize: r.sourceSize, roughCut: r.roughCut, coverPhoto: r.coverPhoto, keepCover: r.keepCover });
       }
       return out;
@@ -554,8 +557,8 @@ export default function SimaniaAddTab() {
               <select value={condition} onChange={(e) => {
                 const c = Number(e.target.value);
                 setCondition(c);
-                // A condition suggested from the photo stays while it is still worse than the new default.
-                setRows((rs) => rs.map((r) => (r.status === 'added' || (r.conditionNote && r.condition < c) ? r : { ...r, condition: c, conditionNote: '' })));
+                // A condition suggested from the photo stays while it still differs from the new default.
+                setRows((rs) => rs.map((r) => (r.status === 'added' || (r.conditionNote && r.condition !== c) ? r : { ...r, condition: c, conditionNote: '' })));
               }}>
                 {CONDITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>

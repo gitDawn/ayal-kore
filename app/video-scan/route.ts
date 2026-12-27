@@ -46,10 +46,13 @@ const BOXES_RULES = `
   each spine is a long thin strip across the photo), or its front cover. Each box holds exactly ONE book, from its own
   edge to its own edge, never two neighbouring books. Give each copy once, in image 0 (the whole photo or frame)
   whenever it is visible there; use a close-up image only for a copy that image 0 does not show.
-- condition: leave it out unless a copy of this book plainly looks worse than "like new" (a torn, creased or stained cover
-  or spine, a broken or split spine, missing pieces, strong fading, water damage). Then give the condition of the most worn
-  copy you see: 3 = good (light wear), 2 = fair (clear wear), 1 = poor (damaged). Small shelf wear is still like new: leave it out.
-  worn_copies = how many copies of this book look that way.`;
+- condition: leave it out when the copies of this book look "like new" (the usual case). Give it only in two cases:
+  a) A copy plainly looks worse than like new (a torn, creased or stained cover or spine, a broken or split spine, missing
+     pieces, strong fading, water damage). Then give the condition of the most worn copy you see: 3 = good (light wear),
+     2 = fair (clear wear), 1 = poor (damaged). worn_copies = how many copies of this book look that way.
+  b) Every copy of this book you see plainly looks brand new, never read: still in its shrink wrap, or crisp sharp corners
+     and edges, a glossy unmarked cover with no fading, and no crease or rub on the spine at all. Then give 5 = brand new.
+  Small shelf wear, or anything you cannot see well enough to judge, is like new: leave it out.`;
 
 const SCHEMA = {
   type: 'OBJECT',
@@ -364,7 +367,9 @@ function mergeFound(answers: Found[][]): Found[] {
       if (!same.author && f.author) same.author = f.author;
       if (!same.cover_box && f.cover_box) { same.cover_box = f.cover_box; same.cover_image = f.cover_image; }
       if (!same.boxes?.length && f.boxes?.length) same.boxes = f.boxes;
-      if (typeof f.condition === 'number' && !(typeof same.condition === 'number' && same.condition <= f.condition)) { same.condition = f.condition; same.worn_copies = f.worn_copies; }
+      // The worst reading wins; a missing condition means like new (4), so brand new (5) stays only when every answer says so.
+      const lvl = (x: Found) => (typeof x.condition === 'number' ? x.condition : 4);
+      if (lvl(f) < lvl(same)) { same.condition = f.condition; same.worn_copies = f.worn_copies; }
     }
   }
   return out;
@@ -613,9 +618,10 @@ export async function POST(req: Request) {
     const okBox = (x: { image?: unknown; box?: unknown }) => typeof x?.image === 'number' && x.image >= 0 && x.image < nFrames
       && Array.isArray(x.box) && x.box.length === 4 && x.box.every((v) => typeof v === 'number' && v >= 0 && v <= 1000)
       && x.box[2] > x.box[0] && x.box[3] > x.box[1];
-    // A condition is kept only as one of Simania's worn levels (1 to 3); "like new" stays the staff's default.
+    // A condition is kept only as one of Simania's worn levels (1 to 3) or brand new (5); "like new" (4) stays the staff's default.
     const worn = (f: Found) => (typeof f.condition === 'number' && f.condition >= 1 && f.condition <= 3
-      ? { condition: Math.round(f.condition), worn_copies: Math.max(1, Math.round(f.worn_copies || 1)) } : { condition: undefined, worn_copies: undefined });
+      ? { condition: Math.round(f.condition), worn_copies: Math.max(1, Math.round(f.worn_copies || 1)) }
+      : f.condition === 5 ? { condition: 5, worn_copies: undefined } : { condition: undefined, worn_copies: undefined });
     const books = found.books.map((f) => ({ ...f, ...worn(f), ...(f.boxes ? { boxes: f.boxes.filter(okBox) } : {}), matches: match(c, f.title, f.author) }));
     books.sort((x, y) => Number(y.featured) - Number(x.featured));
     return { model: found.model, frames: nFrames, audio: withAudio, ms: Date.now() - t0, trace, books };
