@@ -9,7 +9,7 @@ import './SimaniaAdd.css';
 import './BookEditor.css';
 import { scanImages, scanVideo, type ScanBook } from '@/lib/videoFrames';
 import { MediaLightbox, MediaStrip, useMediaUrls } from '@/components/MediaViewer';
-import { CONDITIONS, SimaniaBridge, fit, offerPrice, queriesFor, storeCopies, suggestPrice, type CatalogBook } from '@/lib/simania-bridge';
+import { CONDITIONS, PICK_FIT, SimaniaBridge, fit, offerPrice, queriesFor, storeCopies, suggestPrice, type CatalogBook } from '@/lib/simania-bridge';
 import { bookKey, cleanList, fetchCategoryEdits, fileCategories } from '@/lib/categories';
 import { loadUniqueBooks } from '@/lib/catalog-client';
 import TagInput from './TagInput';
@@ -186,7 +186,7 @@ export default function SimaniaAddTab() {
       }
       const found = [...byId.values()];
       const ranked = found.map((c) => ({ c, s: fit(r.title, r.author, c) })).sort((x, y) => y.s - x.s);
-      const best = ranked[0] && ranked[0].s >= 0.45 ? ranked[0].c : null;
+      const best = ranked[0] && ranked[0].s >= PICK_FIT ? ranked[0].c : null;
       update(r.key, {
         candidates: ranked.slice(0, 6).map((x) => x.c),
         chosen: best?.bookId ?? null,

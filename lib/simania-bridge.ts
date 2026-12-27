@@ -101,18 +101,45 @@ const norm = (s: string) => (s || '').normalize('NFKD').replace(/[֑-ׇ]/g, '')
   .replace(/["'`״׳‘’“”]/g, '').replace(/[-–—_.,:;!?()\[\]{}\/\\|]/g, ' ').toLowerCase().replace(/\s+/g, ' ').trim();
 const words = (s: string) => norm(s).split(' ').filter((w) => w.length > 1);
 
-/** How well a catalog book fits a recognized title and author (0–1). */
+/** Two name words that are the same name, allowing one wrong letter or a joined prefix ("לכסנס" / "לקסנס", "לפלנט" / "פלנט"). */
+function nearName(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a))) return true;
+  if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
+  // At most one letter added, dropped or changed.
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
+/** True when the two authors share a family name; null when either author is missing.
+ *  The last word of either name has to appear in the other, so a shared first name ("ג'ון") is not enough. */
+export function sameAuthor(x?: string | null, y?: string | null): boolean | null {
+  const a = words(x || ''), b = words(y || '');
+  if (!a.length || !b.length) return null;
+  const inside = (w: string, list: string[]) => list.some((v) => nearName(w, v));
+  return inside(a[a.length - 1], b) || inside(b[b.length - 1], a);
+}
+
+/** Below this a catalog book is only a candidate in the list, never picked by itself. */
+export const PICK_FIT = 0.45;
+
+/** How well a catalog book fits a recognized title and author (0–1). Same author adds a little.
+ *  Another author means another book with the same title ("הבגידה" of Helen Dunmore for John Lescroart's):
+ *  it stays a candidate in the list but is kept below PICK_FIT, so it is never picked or priced by itself. */
 export function fit(title: string, author: string | undefined, b: CatalogBook): number {
   const tw = words(title), bw = new Set(words(b.title));
   if (!tw.length || !bw.size) return 0;
   let hits = 0;
   for (const w of tw) if (bw.has(w)) hits++;
   let score = (2 * hits) / (tw.length + bw.size);
-  const aw = words(author || '');
-  if (aw.length && b.author) {
-    const ba = new Set(words(b.author));
-    if (aw.some((w) => ba.has(w))) score += 0.2;
-  }
+  const same = sameAuthor(author, b.author);
+  if (same === true) score += 0.2;
+  if (same === false) score = Math.min(score, PICK_FIT - 0.05);
   return Math.min(1, score);
 }
 
