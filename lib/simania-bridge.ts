@@ -23,7 +23,9 @@ export interface CatalogBook {
 }
 
 /** One seller's offer for a book, from the book's page on Simania. */
-export interface Offer { price: number; condition: number; inStock: boolean; userId: number; days: number | null; }
+export interface Offer { price: number; condition: number; inStock: boolean; userId: number; days: number | null; ownedId?: number; }
+
+export interface PriceResult { ownedId: number; ok: boolean; status: number; error: string | null; }
 
 export interface AddResult { bookId: number; ok: boolean; status: number; error: string | null; }
 
@@ -85,6 +87,11 @@ export class SimaniaBridge {
 
   add(items: { bookId: number; price: number; condition: number }[]) {
     return this.call<AddResult[]>({ op: 'add', items }, 30_000 + items.length * 5_000);
+  }
+
+  /** Change the price of copies already in the store's stock on Simania. */
+  price(items: { ownedId: number; price: number }[]) {
+    return this.call<PriceResult[]>({ op: 'price', items }, 30_000 + items.length * 5_000);
   }
 }
 
@@ -159,6 +166,12 @@ export function offerPrice(offers: Offer[] | null): OfferPrice | null {
   const at = (p.length - 1) * 0.25, lo = Math.floor(at);
   const q = p[lo] + (p[Math.min(lo + 1, p.length - 1)] - p[lo]) * (at - lo);
   return { price: Math.max(1, Math.round(q)), count: pool.length, activeOnly: pool === active, check: pool !== active, pool: kind };
+}
+
+/** The store's own copies of a book on Simania that are for sale, with their ids and current prices. */
+export function storeCopies(offers: Offer[] | null): { ownedId: number; price: number }[] {
+  return (offers || []).filter((o) => o.userId === STORE_SIMANIA_USER && o.inStock && o.ownedId)
+    .map((o) => ({ ownedId: o.ownedId!, price: o.price }));
 }
 
 /** A fallback price from Simania's market prices: the average, rounded to whole shekels. */

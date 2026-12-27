@@ -9,7 +9,7 @@ import './SimaniaAdd.css';
 import './BookEditor.css';
 import { scanImages, scanVideo, type ScanBook } from '@/lib/videoFrames';
 import { MediaLightbox, MediaStrip, useMediaUrls } from '@/components/MediaViewer';
-import { CONDITIONS, SimaniaBridge, fit, offerPrice, queriesFor, suggestPrice, type CatalogBook } from '@/lib/simania-bridge';
+import { CONDITIONS, SimaniaBridge, fit, offerPrice, queriesFor, storeCopies, suggestPrice, type CatalogBook } from '@/lib/simania-bridge';
 import { bookKey, cleanList, fetchCategoryEdits, fileCategories } from '@/lib/categories';
 import { loadUniqueBooks } from '@/lib/catalog-client';
 import TagInput from './TagInput';
@@ -40,6 +40,9 @@ interface Row {
   price: string;
   priceNote: string;              // how the suggested price was set
   priceCheck: boolean;            // few sellers to compare with: check the price before adding (shown with "!")
+  simCopies: { ownedId: number; price: number }[]; // the store's own copies of this book for sale on Simania, with their prices today
+  reprice: boolean;               // change those copies' price on Simania to the row's price
+  repriceState: '' | 'done' | 'failed';
   status: Status;
   error?: string;
   cover: Blob | null;             // the front cover cut from the staff's own photo or video
@@ -150,7 +153,7 @@ export default function SimaniaAddTab() {
           ? (b.condition === 5
             ? `לפי התמונה${(b.copies || 1) > 1 ? `: כל ${b.copies} העותקים נראים חדשים לגמרי` : ': נראה חדש לגמרי'}`
             : `לפי התמונה${(b.copies || 1) > 1 ? `: ${Math.min(b.worn_copies || 1, b.copies || 1)} מתוך ${b.copies} עותקים נראים בלויים` : ''}`) : '',
-        price: '', priceNote: '', priceCheck: false, status: 'new',
+        price: '', priceNote: '', priceCheck: false, simCopies: [], reprice: false, repriceState: '', status: 'new',
         siteInStock: !!(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].inStock),
         siteOnly: true,
         cover: b.cover ?? null, coverUrl: b.cover ? URL.createObjectURL(b.cover) : null, coverHq: !!b.coverHq, coverOdd: !!b.coverOdd,
@@ -193,7 +196,8 @@ export default function SimaniaAddTab() {
         status: !best ? 'nomatch' : best.owned ? 'owned' : 'ready',
         include: !!best && !best.owned,
       });
-      if (best && !best.owned) await priceFromOffers(r.key, best.bookId);
+      // Books already in the store's stock are priced the same way, to update their price on Simania.
+      if (best) await priceFromOffers(r.key, best.bookId);
     } catch (e) {
       update(r.key, { status: 'failed', error: (e as Error).message === 'not connected' ? 'סימניה לא מחוברת' : 'החיפוש בסימניה לא הצליח' });
     }
@@ -204,16 +208,21 @@ export default function SimaniaAddTab() {
     const b = bridge.current;
     if (!b?.connected) return;
     try {
-      const p = offerPrice(await b.offers(bookId));
+      const list = await b.offers(bookId);
+      const p = offerPrice(list), mine = storeCopies(list);
       const now = rowsRef.current.find((x) => x.key === key);
-      if (!p || !now || now.chosen !== bookId || now.status === 'added') return;
-      update(key, {
+      if (!now || now.chosen !== bookId || now.status === 'added') return;
+      const patch: Partial<Row> = { simCopies: mine, repriceState: '' };
+      if (p) Object.assign(patch, {
         price: String(p.price),
         priceNote: p.activeOnly ? `זול מ־75% מ־${p.count} מוכרים פעילים בחדש לגמרי ובכחדש`
-          : p.pool === 'top' ? `מחיר מומלץ, לבדוק: רק ${p.count} מוכרים בחדש לגמרי ובכחדש, ופחות מ־3 מהם פעילים`
-          : `מחיר מומלץ, לבדוק: אין מוכרים בחדש לגמרי או בכחדש, המחיר לפי ${p.count} מוכרים במצב פחות טוב`,
+          : p.pool === 'top' ? `מחיר מומלץ, לבדוק: ${p.count === 1 ? 'רק מוכר אחד' : `רק ${p.count} מוכרים`} בחדש לגמרי ובכחדש, ופחות מ־3 מהם פעילים`
+          : `מחיר מומלץ, לבדוק: אין מוכרים בחדש לגמרי או בכחדש, המחיר לפי ${p.count === 1 ? 'מוכר אחד' : `${p.count} מוכרים`} במצב פחות טוב`,
         priceCheck: p.check,
       });
+      // A copy already in the store's stock is ticked for a price update when its price differs from the new one.
+      patch.reprice = now.status === 'owned' && !!p && mine.some((m) => m.price !== p.price);
+      update(key, patch);
     } catch { /* keep the average price */ }
   }
 
@@ -237,6 +246,7 @@ export default function SimaniaAddTab() {
         had.copies = Math.min(50, had.copies + r.copies);
         // The worst condition wins, so "brand new" stays only when every merged row says so.
         if (r.condition < had.condition) Object.assign(had, { condition: r.condition, conditionNote: r.conditionNote });
+        if (!had.simCopies.length && r.simCopies.length) Object.assign(had, { simCopies: r.simCopies, reprice: r.reprice });
         if (!had.cover && r.cover) Object.assign(had, { cover: r.cover, coverUrl: r.coverUrl, coverHq: r.coverHq, coverOdd: r.coverOdd, coverSource: r.coverSource, coverCorners: r.coverCorners, sourceUrl: r.sourceUrl, sourceSize: r.sourceSize, roughCut: r.roughCut, coverPhoto: r.coverPhoto, keepCover: r.keepCover });
       }
       return out;
@@ -259,11 +269,14 @@ export default function SimaniaAddTab() {
       priceCheck: !!c && suggestPrice(c) != null,
       status: !c ? 'nomatch' : c.owned ? 'owned' : 'ready', include: !!c && !c.owned,
     });
-    if (c && !c.owned) void priceFromOffers(r.key, c.bookId);
+    if (c) void priceFromOffers(r.key, c.bookId);
   }
 
   const ready = rows.filter((r) => r.include && r.chosen && Number(r.price) > 0 && r.status !== 'added');
   const missingPrice = rows.filter((r) => r.include && r.chosen && !(Number(r.price) > 0)).length;
+  // Books already in the store's stock on Simania whose price is to change there.
+  const repriceRows = rows.filter((r) => r.status === 'owned' && r.reprice && r.simCopies.length > 0 && Number(r.price) > 0 && r.repriceState !== 'done');
+  const [repriceMsg, setRepriceMsg] = useState('');
 
   // Covers can be saved without Simania: under the book chosen on Simania, else the matching book on the site, else the title as recognized.
   const coverRows = rows.filter((r) => r.keepCover && r.cover && r.coverState !== 'saved' && (r.chosen || r.site || r.title.trim()));
@@ -399,8 +412,34 @@ export default function SimaniaAddTab() {
     } finally { setBusy(''); }
   }
 
+  /** Change the price on Simania of the store's copies of the ticked books to the price in their row. */
+  async function repriceAll() {
+    const b = bridge.current;
+    if (!b?.connected || !repriceRows.length) return;
+    const list = [...repriceRows];
+    const copies = list.reduce((n, r) => n + r.simCopies.length, 0);
+    const down = list.filter((r) => Number(r.price) < Math.min(...r.simCopies.map((m) => m.price))).length;
+    const up = list.length - down;
+    const toCheck = list.filter((r) => r.priceCheck).length;
+    if (!window.confirm(`לעדכן בסימניה את המחיר של ${list.length} ספרים (${copies} עותקים) שכבר במלאי שלכם? ${down} יורדים במחיר ו־${up} עולים או משתנים.${toCheck ? ` ל־${toCheck} מהם המחיר מסומן ב־! כי יש מעט מוכרים להשוואה.` : ''}`)) return;
+    setError(''); setRepriceMsg(''); setBusy('מעדכן מחירים בסימניה…');
+    try {
+      const results = await b.price(list.flatMap((r) => r.simCopies.map((m) => ({ ownedId: m.ownedId, price: Number(r.price) }))));
+      let ok = 0, failed = 0;
+      for (const r of list) {
+        const mine = results.filter((x) => r.simCopies.some((m) => m.ownedId === x.ownedId));
+        const all = mine.length === r.simCopies.length && mine.every((x) => x.ok);
+        if (all) { ok++; update(r.key, { repriceState: 'done', reprice: false, simCopies: r.simCopies.map((m) => ({ ...m, price: Number(r.price) })) }); }
+        else { failed++; update(r.key, { repriceState: 'failed', error: mine.find((x) => !x.ok)?.error || 'סימניה לא עדכנה את המחיר' }); }
+      }
+      setRepriceMsg(`המחיר עודכן בסימניה ל־${nf(ok)} ספרים${failed ? `, ול־${nf(failed)} לא (הסיבה ליד כל ספר)` : ''}. באתר הוא יופיע אחרי עדכון מסימניה.`);
+    } catch {
+      setError('עדכון המחירים לא הצליח. בדקו שהלשונית של סימניה עדיין פתוחה. אם היא נפתחה לפני העדכון של האתר, פתחו אותה מחדש מ"חיבור לסימניה".');
+    } finally { setBusy(''); }
+  }
+
   function addManual() {
-    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, site: null, include: true, siteInStock: false, siteOnly: true, candidates: [], chosen: null, condition, conditionNote: '', price: '', priceNote: '', priceCheck: false, status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, coverPhoto: null, keepCover: false, coverState: '' }]);
+    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, site: null, include: true, siteInStock: false, siteOnly: true, candidates: [], chosen: null, condition, conditionNote: '', price: '', priceNote: '', priceCheck: false, simCopies: [], reprice: false, repriceState: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, coverPhoto: null, keepCover: false, coverState: '' }]);
   }
 
   const renderRow = (r: Row) => {
@@ -415,6 +454,13 @@ export default function SimaniaAddTab() {
               onChange={(e) => update(r.key, { include: e.target.checked })} />
             <span>הוספה לסימניה</span>
           </label>
+          {r.status === 'owned' && r.simCopies.length > 0 && r.repriceState !== 'done' && (
+            <label className="add-include">
+              <input type="checkbox" checked={r.reprice} disabled={locked || !(Number(r.price) > 0)}
+                onChange={(e) => update(r.key, { reprice: e.target.checked })} />
+              <span>עדכון המחיר בסימניה</span>
+            </label>
+          )}
           {r.status !== 'added' && r.status !== 'site' && (
             <label className="add-include">
               <input type="checkbox" checked={r.siteOnly} disabled={locked}
@@ -487,6 +533,11 @@ export default function SimaniaAddTab() {
             {r.status === 'searching' && <span className="stag">מחפש בסימניה…</span>}
             {r.status === 'nomatch' && <span className="stag stag-יקר">לא נמצא בקטלוג של סימניה</span>}
             {r.status === 'owned' && <span className="stag stag-מבוקש">כבר במלאי בסימניה</span>}
+            {r.status === 'owned' && r.simCopies.length > 0 && (
+              <span className="stag">המחיר שלכם היום בסימניה: {[...new Set(r.simCopies.map((m) => m.price))].join(', ')} ₪{r.simCopies.length > 1 ? ` (${r.simCopies.length} עותקים)` : ''}</span>
+            )}
+            {r.repriceState === 'done' && <span className="stag stag-זול">המחיר עודכן בסימניה ✓</span>}
+            {r.repriceState === 'failed' && <span className="stag stag-יקר">{r.error || 'עדכון המחיר נכשל'}</span>}
             {r.status === 'added' && <span className="stag stag-זול">נוסף לסימניה ✓</span>}
             {r.status === 'site' && <span className="stag stag-זול">נוסף למלאי באתר ✓</span>}
             {r.status === 'failed' && <span className="stag stag-יקר">{r.error || 'נכשל'}</span>}
@@ -502,7 +553,7 @@ export default function SimaniaAddTab() {
           {r.conditionNote && <span className="add-price-note">מצב: {r.conditionNote}</span>}
           <label className="add-price">
             <input type="number" min={1} inputMode="numeric" value={r.price} disabled={locked}
-              onChange={(e) => update(r.key, { price: e.target.value, priceNote: 'מחיר שהוזן ידנית', priceCheck: false })} aria-label="מחיר" /> ₪
+              onChange={(e) => update(r.key, { price: e.target.value, priceNote: 'מחיר שהוזן ידנית', priceCheck: false, ...(r.status === 'owned' && r.simCopies.length ? { reprice: r.simCopies.some((m) => m.price !== Number(e.target.value)), repriceState: '' as const } : {}) })} aria-label="מחיר" /> ₪
             {r.priceCheck && <b className="add-price-check" title="מעט מוכרים להשוואה: כדאי לבדוק את המחיר לפני ההוספה" aria-label="לבדוק את המחיר">!</b>}
           </label>
           {r.priceNote && <span className="add-price-note">{r.priceNote}</span>}
@@ -605,6 +656,9 @@ export default function SimaniaAddTab() {
             <button className="btn dark" type="button" disabled={!connected || !ready.length || !!busy} onClick={addAll}>
               הוספה לסימניה ({nf(ready.length)} ספרים)
             </button>
+            <button className="btn dark" type="button" disabled={!connected || !repriceRows.length || !!busy} onClick={repriceAll}>
+              עדכון מחירים בסימניה ({nf(repriceRows.length)} ספרים)
+            </button>
             <button className="btn" type="button" disabled={!coverRows.length || !!busy} onClick={saveCoversOnly}>
               שמירת כריכות באתר בלבד ({nf(coverRows.length)})
             </button>
@@ -615,10 +669,12 @@ export default function SimaniaAddTab() {
           <ul className="muted" style={{ fontSize: 13, margin: 0, paddingInlineStart: 18 }}>
             <li><b>הוספה לסימניה:</b> עותק אחד מכל ספר שמסומן &quot;הוספה לסימניה&quot;, עם המחיר והמצב שבשורה. באתר הוא יופיע אחרי עדכון מסימניה.</li>
             <li><b>הוספה למלאי באתר (בכל קבוצה):</b> מכל ספר שמסומן &quot;הוספה למלאי באתר&quot; נוסף לאתר מספר העותקים שבשורה, בשם הקרוב ביותר שנמצא: השם באתר, ואם אין, השם בסימניה. ספר שכבר יש באתר מקבל עוד עותקים. ספר חדש מופיע עם &quot;לבדיקה במחסן&quot; במקום מחיר. לסימניה לא נוסף כלום.</li>
+            <li><b>עדכון מחירים בסימניה:</b> לספרים שכבר במלאי שלכם בסימניה ומסומנים &quot;עדכון המחיר בסימניה&quot;, המחיר של כל העותקים שלהם שם משתנה למחיר שבשורה. ספר מסומן כשהמחיר שחושב שונה מהמחיר שלו היום.</li>
             <li><b>שמירת כריכות באתר בלבד:</b> שומר רק את הכריכות שסומנו, בלי להוסיף ספרים למלאי.</li>
           </ul>
 
           {siteMsg && <p className="msg ok" style={{ margin: 0 }}>{siteMsg}</p>}
+          {repriceMsg && <p className={/ול־/.test(repriceMsg) ? 'msg err' : 'msg ok'} style={{ margin: 0 }}>{repriceMsg}</p>}
           {catMsg && <p className={/נכשלה/.test(catMsg) ? 'msg err' : 'msg ok'} style={{ margin: 0 }}>{catMsg}</p>}
           {done && (
             <p className={done.failed ? 'msg err' : 'msg ok'}>
