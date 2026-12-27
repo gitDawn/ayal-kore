@@ -128,25 +128,37 @@ export function queriesFor(title: string, author?: string): string[] {
 export const STORE_SIMANIA_USER = 36217;
 /** Simania shows a seller as "פעיל" (active) when they were on the site in the last 30 days. */
 const ACTIVE_DAYS = 30;
-/** With fewer active sellers than this, all sellers are counted. */
+/** With fewer active sellers than this (in the brand new and like new market), the price is only a recommendation to check. */
 const MIN_ACTIVE = 3;
+/** Simania's "brand new" (5) and "like new" (4): buyers weigh them as one market, so they are priced together. */
+const TOP_CONDITIONS = new Set([4, 5]);
 
-export interface OfferPrice { price: number; count: number; activeOnly: boolean; }
+export interface OfferPrice {
+  price: number; count: number; activeOnly: boolean;
+  /** Few sellers to compare with: staff should check the price before adding (shown with "!"). */
+  check: boolean;
+  /** 'top': brand new and like new offers; 'any': no such offer, so worn offers were used. */
+  pool: 'top' | 'any';
+}
 
 /**
- * The store's price for a book: the 25th percentile of the prices offered by active sellers
- * ("ממוצע־זול": cheaper than three quarters of them), in whole shekels.
+ * The store's price for a book, the same for a brand new and a like new copy (Shahar, Dec 27):
+ * the 25th percentile ("cheaper than three quarters of them") of the active sellers' prices in brand new
+ * and like new together, in whole shekels. With fewer than 3 such active sellers, the price comes from
+ * every seller in those conditions who has the book (active or not), and is marked to check. With none,
+ * from the sellers in any condition, also marked to check. Out of stock offers and the store's own are left out.
  */
 export function offerPrice(offers: Offer[] | null): OfferPrice | null {
   if (!offers) return null;
   const others = offers.filter((o) => o.inStock && o.price > 0 && o.userId !== STORE_SIMANIA_USER);
-  const active = others.filter((o) => o.days != null && o.days < ACTIVE_DAYS);
-  const pool = active.length >= MIN_ACTIVE ? active : others;
+  const top = others.filter((o) => TOP_CONDITIONS.has(o.condition));
+  const active = top.filter((o) => o.days != null && o.days < ACTIVE_DAYS);
+  const [pool, kind]: [Offer[], 'top' | 'any'] = active.length >= MIN_ACTIVE ? [active, 'top'] : top.length ? [top, 'top'] : [others, 'any'];
   if (!pool.length) return null;
   const p = pool.map((o) => o.price).sort((a, b) => a - b);
   const at = (p.length - 1) * 0.25, lo = Math.floor(at);
   const q = p[lo] + (p[Math.min(lo + 1, p.length - 1)] - p[lo]) * (at - lo);
-  return { price: Math.max(1, Math.round(q)), count: pool.length, activeOnly: pool === active };
+  return { price: Math.max(1, Math.round(q)), count: pool.length, activeOnly: pool === active, check: pool !== active, pool: kind };
 }
 
 /** A fallback price from Simania's market prices: the average, rounded to whole shekels. */

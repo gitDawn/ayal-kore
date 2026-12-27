@@ -39,6 +39,7 @@ interface Row {
   conditionNote: string;          // why the condition differs from the default (the photo looked worn, or brand new)
   price: string;
   priceNote: string;              // how the suggested price was set
+  priceCheck: boolean;            // few sellers to compare with: check the price before adding (shown with "!")
   status: Status;
   error?: string;
   cover: Blob | null;             // the front cover cut from the staff's own photo or video
@@ -149,7 +150,7 @@ export default function SimaniaAddTab() {
           ? (b.condition === 5
             ? `לפי התמונה${(b.copies || 1) > 1 ? `: כל ${b.copies} העותקים נראים חדשים לגמרי` : ': נראה חדש לגמרי'}`
             : `לפי התמונה${(b.copies || 1) > 1 ? `: ${Math.min(b.worn_copies || 1, b.copies || 1)} מתוך ${b.copies} עותקים נראים בלויים` : ''}`) : '',
-        price: '', priceNote: '', status: 'new',
+        price: '', priceNote: '', priceCheck: false, status: 'new',
         siteInStock: !!(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].inStock),
         siteOnly: true,
         cover: b.cover ?? null, coverUrl: b.cover ? URL.createObjectURL(b.cover) : null, coverHq: !!b.coverHq, coverOdd: !!b.coverOdd,
@@ -188,6 +189,7 @@ export default function SimaniaAddTab() {
         chosen: best?.bookId ?? null,
         price: best ? String(suggestPrice(best) ?? '') : '',
         priceNote: best && suggestPrice(best) != null ? 'ממוצע כל המוכרים' : '',
+        priceCheck: !!best && suggestPrice(best) != null,
         status: !best ? 'nomatch' : best.owned ? 'owned' : 'ready',
         include: !!best && !best.owned,
       });
@@ -197,7 +199,7 @@ export default function SimaniaAddTab() {
     }
   }
 
-  /** Price a book at the 25th percentile of the active sellers' prices on Simania. */
+  /** Price a book at the 25th percentile of the active sellers' prices on Simania, brand new and like new together. */
   async function priceFromOffers(key: number, bookId: number) {
     const b = bridge.current;
     if (!b?.connected) return;
@@ -207,7 +209,10 @@ export default function SimaniaAddTab() {
       if (!p || !now || now.chosen !== bookId || now.status === 'added') return;
       update(key, {
         price: String(p.price),
-        priceNote: p.activeOnly ? `זול מ־75% מ־${p.count} מוכרים פעילים` : `זול מ־75% מ־${p.count} מוכרים (מעט מוכרים פעילים)`,
+        priceNote: p.activeOnly ? `זול מ־75% מ־${p.count} מוכרים פעילים בחדש לגמרי ובכחדש`
+          : p.pool === 'top' ? `מחיר מומלץ, לבדוק: רק ${p.count} מוכרים בחדש לגמרי ובכחדש, ופחות מ־3 מהם פעילים`
+          : `מחיר מומלץ, לבדוק: אין מוכרים בחדש לגמרי או בכחדש, המחיר לפי ${p.count} מוכרים במצב פחות טוב`,
+        priceCheck: p.check,
       });
     } catch { /* keep the average price */ }
   }
@@ -251,6 +256,7 @@ export default function SimaniaAddTab() {
     update(r.key, {
       chosen: bookId, price: c ? String(suggestPrice(c) ?? r.price) : r.price,
       priceNote: c && suggestPrice(c) != null ? 'ממוצע כל המוכרים' : '',
+      priceCheck: !!c && suggestPrice(c) != null,
       status: !c ? 'nomatch' : c.owned ? 'owned' : 'ready', include: !!c && !c.owned,
     });
     if (c && !c.owned) void priceFromOffers(r.key, c.bookId);
@@ -367,7 +373,8 @@ export default function SimaniaAddTab() {
     if (!b?.connected || !ready.length) return;
     const covers = ready.filter((r) => r.keepCover && r.cover).length;
     const catText = hasBatchCat ? ` קטגוריה באתר: ${[cleanList(batchCats).join(', '), cleanList(batchSubs).join(', ')].filter(Boolean).join(' › ')}.` : '';
-    if (!window.confirm(`להוסיף ${ready.length} ספרים למלאי של החנות בסימניה?${covers ? ` ${covers} כריכות מהצילום יישמרו באתר.` : ''}${catText}`)) return;
+    const toCheck = ready.filter((r) => r.priceCheck).length;
+    if (!window.confirm(`להוסיף ${ready.length} ספרים למלאי של החנות בסימניה?${toCheck ? ` ל־${toCheck} מהם המחיר מסומן ב־! כי יש מעט מוכרים להשוואה.` : ''}${covers ? ` ${covers} כריכות מהצילום יישמרו באתר.` : ''}${catText}`)) return;
     setCatMsg('');
     setError(''); setBusy('מוסיף לסימניה…');
     for (const r of ready) update(r.key, { status: 'adding' });
@@ -393,7 +400,7 @@ export default function SimaniaAddTab() {
   }
 
   function addManual() {
-    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, site: null, include: true, siteInStock: false, siteOnly: true, candidates: [], chosen: null, condition, conditionNote: '', price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, coverPhoto: null, keepCover: false, coverState: '' }]);
+    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, site: null, include: true, siteInStock: false, siteOnly: true, candidates: [], chosen: null, condition, conditionNote: '', price: '', priceNote: '', priceCheck: false, status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, coverPhoto: null, keepCover: false, coverState: '' }]);
   }
 
   const renderRow = (r: Row) => {
@@ -495,7 +502,8 @@ export default function SimaniaAddTab() {
           {r.conditionNote && <span className="add-price-note">מצב: {r.conditionNote}</span>}
           <label className="add-price">
             <input type="number" min={1} inputMode="numeric" value={r.price} disabled={locked}
-              onChange={(e) => update(r.key, { price: e.target.value, priceNote: 'מחיר שהוזן ידנית' })} aria-label="מחיר" /> ₪
+              onChange={(e) => update(r.key, { price: e.target.value, priceNote: 'מחיר שהוזן ידנית', priceCheck: false })} aria-label="מחיר" /> ₪
+            {r.priceCheck && <b className="add-price-check" title="מעט מוכרים להשוואה: כדאי לבדוק את המחיר לפני ההוספה" aria-label="לבדוק את המחיר">!</b>}
           </label>
           {r.priceNote && <span className="add-price-note">{r.priceNote}</span>}
         </div>

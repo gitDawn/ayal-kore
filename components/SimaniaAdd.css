@@ -34,6 +34,7 @@
 .batch-cat { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--row-alt); }
 .batch-cat .muted { font-size: 13px; color: var(--muted); }
 .add-price-note { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.add-price-check { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-inline-start: 6px; border-radius: 50%; background: #e0413a; color: #fff; font-size: 14px; line-height: 1; }
 
 /* Covers saved from photos: date, book, cover and source photo */
 .cover-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
