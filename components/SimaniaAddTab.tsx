@@ -36,6 +36,7 @@ interface Row {
   candidates: CatalogBook[];
   chosen: number | null;          // bookId on Simania
   condition: number;
+  conditionNote: string;          // why the condition differs from the default (the photo looked worn)
   price: string;
   priceNote: string;              // how the suggested price was set
   status: Status;
@@ -141,7 +142,12 @@ export default function SimaniaAddTab() {
         key: nextKey++, title: b.title, author: b.author || '', copies: b.copies || 1,
         inSite: b.matches?.[0] && b.matches[0].score >= 0.75 ? `${b.matches[0].title}${b.matches[0].inStock ? '' : ' (לא במלאי)'}` : null,
         site: b.matches?.[0] && b.matches[0].score >= 0.75 ? { title: b.matches[0].title, author: b.matches[0].author || '' } : null,
-        include: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new',
+        include: true, candidates: [], chosen: null,
+        // The default condition, unless the photo showed a copy clearly worse than it.
+        condition: typeof b.condition === 'number' && b.condition < condition ? b.condition : condition,
+        conditionNote: typeof b.condition === 'number' && b.condition < condition
+          ? `לפי התמונה${(b.copies || 1) > 1 ? `: ${Math.min(b.worn_copies || 1, b.copies || 1)} מתוך ${b.copies} עותקים נראים בלויים` : ''}` : '',
+        price: '', priceNote: '', status: 'new',
         siteInStock: !!(b.matches?.[0] && b.matches[0].score >= 0.75 && b.matches[0].inStock),
         siteOnly: true,
         cover: b.cover ?? null, coverUrl: b.cover ? URL.createObjectURL(b.cover) : null, coverHq: !!b.coverHq, coverOdd: !!b.coverOdd,
@@ -222,6 +228,7 @@ export default function SimaniaAddTab() {
         const had = k ? out.find((o) => o.status !== 'added' && o.status !== 'site' && o.status !== 'adding' && sameKey(o) === k) : null;
         if (!had) { out.push({ ...r }); continue; }
         had.copies = Math.min(50, had.copies + r.copies);
+        if (r.conditionNote && r.condition < had.condition) Object.assign(had, { condition: r.condition, conditionNote: r.conditionNote });
         if (!had.cover && r.cover) Object.assign(had, { cover: r.cover, coverUrl: r.coverUrl, coverHq: r.coverHq, coverOdd: r.coverOdd, coverSource: r.coverSource, coverCorners: r.coverCorners, sourceUrl: r.sourceUrl, sourceSize: r.sourceSize, roughCut: r.roughCut, coverPhoto: r.coverPhoto, keepCover: r.keepCover });
       }
       return out;
@@ -383,7 +390,7 @@ export default function SimaniaAddTab() {
   }
 
   function addManual() {
-    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, site: null, include: true, siteInStock: false, siteOnly: true, candidates: [], chosen: null, condition, price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, coverPhoto: null, keepCover: false, coverState: '' }]);
+    setRows((rs) => [...rs, { key: nextKey++, title: '', author: '', copies: 1, inSite: null, site: null, include: true, siteInStock: false, siteOnly: true, candidates: [], chosen: null, condition, conditionNote: '', price: '', priceNote: '', status: 'new', cover: null, coverUrl: null, coverHq: false, coverOdd: false, coverSource: null, coverCorners: null, sourceUrl: null, sourceSize: null, roughCut: null, coverPhoto: null, keepCover: false, coverState: '' }]);
   }
 
   const renderRow = (r: Row) => {
@@ -479,9 +486,10 @@ export default function SimaniaAddTab() {
           </div>
         </div>
         <div className="add-sale">
-          <select value={r.condition} disabled={locked} onChange={(e) => update(r.key, { condition: Number(e.target.value) })} aria-label="מצב">
+          <select value={r.condition} disabled={locked} onChange={(e) => update(r.key, { condition: Number(e.target.value), conditionNote: '' })} aria-label="מצב">
             {CONDITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
+          {r.conditionNote && <span className="add-price-note">מצב: {r.conditionNote}</span>}
           <label className="add-price">
             <input type="number" min={1} inputMode="numeric" value={r.price} disabled={locked}
               onChange={(e) => update(r.key, { price: e.target.value, priceNote: 'מחיר שהוזן ידנית' })} aria-label="מחיר" /> ₪
@@ -546,7 +554,8 @@ export default function SimaniaAddTab() {
               <select value={condition} onChange={(e) => {
                 const c = Number(e.target.value);
                 setCondition(c);
-                setRows((rs) => rs.map((r) => (r.status === 'added' ? r : { ...r, condition: c })));
+                // A condition suggested from the photo stays while it is still worse than the new default.
+                setRows((rs) => rs.map((r) => (r.status === 'added' || (r.conditionNote && r.condition < c) ? r : { ...r, condition: c, conditionNote: '' })));
               }}>
                 {CONDITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>

@@ -87,6 +87,7 @@ export interface ScanBook {
   title: string; author?: string; featured: boolean; source?: string; copies?: number; matches: ScanMatch[];
   cover_image?: number; cover_box?: number[];                 // where Gemini saw the front cover (shelf mode)
   boxes?: { image: number; box: number[] }[];                 // where each copy is (spine or cover), when asked for
+  condition?: number; worn_copies?: number;                    // Simania's level (1 to 3) when a copy looks clearly worn, and how many do
   cover?: Blob; coverHq?: boolean; coverArea?: number;        // that cover, cut from the staff's own photo or video
   coverOdd?: boolean;                                          // the cut looks wrong (likely two books, or part of one)
   coverSource?: Blob;                                          // a wider cut around the cover, to fix the corners by hand
@@ -128,6 +129,10 @@ export function mergeScanBooks(books: ScanBook[]): ScanBook[] {
     if (!had) { out.push({ ...b, copies: b.copies || 1 }); continue; }
     had.copies = (had.copies || 1) + (b.copies || 1);
     if (!had.author && b.author) had.author = b.author;
+    if (typeof b.condition === 'number') {
+      if (typeof had.condition !== 'number' || b.condition < had.condition) had.condition = b.condition;
+      had.worn_copies = (had.worn_copies || 0) + (b.worn_copies || 1);
+    }
     if (b.featured) had.featured = true;
     if ((b.matches?.[0]?.score ?? 0) > (had.matches?.[0]?.score ?? 0)) had.matches = b.matches;
     if (b.cover && (!had.cover || (b.coverArea ?? 0) > (had.coverArea ?? 0))) { had.cover = b.cover; had.coverHq = b.coverHq; had.coverArea = b.coverArea; had.coverOdd = b.coverOdd; had.coverSource = b.coverSource; had.coverCorners = b.coverCorners; had.coverSourceSize = b.coverSourceSize; had.coverCut = b.coverCut; had.coverPhoto = b.coverPhoto; }
@@ -325,7 +330,7 @@ async function addCovers(books: ScanBook[], sources: { img: ImageBitmap; rect: R
 /** What the recognition returned for one photo, before the photos are merged: where each book was boxed, for checking. */
 export interface ScanPhoto {
   name: string; width: number; height: number;
-  books: { title: string; author: string; copies: number; box: number[] | null; boxes: number[][]; match: { title: string; author: string; score: number; inStock: boolean } | null }[];
+  books: { title: string; author: string; copies: number; condition: number | null; worn: number; box: number[] | null; boxes: number[][]; match: { title: string; author: string; score: number; inStock: boolean } | null }[];
 }
 /** Sent on window after a photo scan, with { photos: ScanPhoto[], files: File[] }. */
 export const SCAN_PHOTOS_EVENT = 'cover-scan-photos';
@@ -440,7 +445,7 @@ export async function scanImages(files: File[], onProgress: (text: string) => vo
           // The model's own copies number is used only when it gave no box for each copy.
           b.copies = perCopy ? boxes.length : Math.max(b.copies || 1, boxes.length);
           const m = b.matches?.[0];
-          return { title: b.title, author: b.author || '', copies: b.copies, box, boxes, match: m ? { title: m.title, author: m.author || '', score: m.score, inStock: m.inStock } : null };
+          return { title: b.title, author: b.author || '', copies: b.copies, condition: b.condition ?? null, worn: b.worn_copies ?? 0, box, boxes, match: m ? { title: m.title, author: m.author || '', score: m.score, inStock: m.inStock } : null };
         }),
       };
       return { ...res, photos: [photo] };
